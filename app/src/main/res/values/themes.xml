@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="screen">#F1F5F4</color>
+    <color name="brand">#0B6B5C</color>
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/screen</item>
+        <item name="android:colorAccent">@color/brand</item>
+    </style>
+</resources>

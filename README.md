@@ -1,53 +1,47 @@
-# MoneyMate 2.0
+# MoneyMate 3.0
 
 A private, offline money manager for Android, built for people who earn in one currency and save or send money in another (for example BHD and INR).
 
 ## What it does
-- **Accounts** in any currency (bank, savings, cash, card, wallet) with a combined net worth in your main currency
-- **Income, expenses and transfers.** Transfers between currencies record the amount actually received, so remittances keep their real rate
-- **Monthly budgets** with over-limit warnings, **savings goals** with a monthly target, and **recurring items** (rent, salary, subscriptions) recorded automatically
-- **Insights:** spending by category, six-month income vs spending, largest expenses, savings rate, average rate on money sent abroad
-- **Privacy:** optional PIN lock, hide balances, hide contents in recent apps and block screenshots
-- **Data ownership:** CSV export, JSON backup and restore through the Android file picker, undo on delete
-- Light, dark or automatic theme. Works with no internet and has no network permission.
+- **Accounts** in any currency, with one total balance in your main currency. Each account has its own page with history, and "Correct balance" when the real amount is different
+- **Income, expenses and transfers.** Transfers between currencies keep the amount that really arrived and the fee, so you see your real rate
+- **Repeating items** every week, month, 3 months, 6 months or year, with pause and start again
+- **Coming up:** what is due in the next 30 days and what you'll have after it
+- **Budgets** with a clear state (OK, Almost full, Over) and how much you can spend a day
+- **Goals** with the monthly amount needed to get there
+- **Insights** by month or year: where money went, change from the month before, in and out, balance over time, and every transfer with the best rate marked
+- **Your own categories**, one-tap filling for things you type often, and undo after every delete
+- **Privacy:** PIN lock (with a wait after 5 wrong tries), hide amounts, block screenshots
+- **Your data:** backup, restore (also on first start) and spreadsheet export
+- Light, dark or automatic. No internet permission.
 
-## Upgrading from v1
-Existing v1 data is migrated automatically the first time v2 opens (the old record is left untouched). Because v1 had no accounts, one account per currency is created ("Main account", "India account") starting at zero. Open each in Settings > Accounts and enter its real starting balance.
+## Moving from an older version
+Data from versions 1 and 2 is read automatically when this version is installed over the old one. If Android says the app can't be installed over the old one, make a backup in the old app first (Settings > Back up), then uninstall, install this one and choose "I have a backup file".
 
 ## Project layout
 ```
 app/src/main/assets/
-  index.html          shell
-  css/styles.css      themes and components
-  js/core.js          data model, FX, migration, recurring engine, export (no UI)
-  js/charts.js        inline-SVG donut, bars, currency strip
-  js/app.js           screens, forms, lock, onboarding
+  index.html          page shell and bottom bar
+  css/styles.css      colours, sizes and parts
+  js/core.js          data, money and currency maths, repeating items, export (no screens)
+  js/charts.js        small charts
+  js/app.js           screens, forms, PIN, first start
 app/src/main/java/com/moneymate/app/MainActivity.kt
-                      WebView host: file save/restore, back button, system-bar insets, theme bars, screen protection
+                      Android side: save and open files, back button, screen edges, light or dark, screen protection
 ```
 
-## Build the APK
-1. Install Android Studio (current stable) and Android SDK Platform 35.
-2. Open this `MoneyMate` folder in Android Studio.
-3. Allow Gradle sync to download the Android Gradle Plugin/Kotlin plugin.
-4. Select **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
-5. Android Studio will create the debug APK under `app/build/outputs/apk/debug/app-debug.apk`.
+## Build the APK with GitHub Actions
+1. Push to `main`, or open **Actions > Build MoneyMate APK > Run workflow**.
+2. When it finishes, open the run and download **MoneyMate-apk**.
 
-## Privacy and limitations
-- All records are stored in the app's local WebView storage. There is no network permission, account, bank connection or analytics.
-- Uninstalling or clearing app data erases records. Use Settings > Back up regularly; the app reminds you after 30 days.
-- Exchange rates are estimates you edit in Settings. They are never fetched live.
-- The PIN is a privacy lock for the app screen, not encryption of the stored data.
-- A personal tracker, not a bank, tax or accounting service.
+### The permanent key (do this once)
+Android only installs an update over the old app when both have the same key. Without your own key, GitHub makes a new one for every build, so each update would need an uninstall, and **uninstalling deletes your records**.
+1. Keep the key file somewhere safe. Never put it in this repository.
+2. On GitHub open **Settings > Secrets and variables > Actions > New repository secret**.
+3. Name: `MONEYMATE_KEY`. Value: the key file as base64 text.
 
-## Build APK directly with GitHub Actions (no Android Studio needed)
-
-1. Create or open your GitHub repository.
-2. Upload **the contents of this ZIP** to the repository root (so `app/`, `build.gradle`, `settings.gradle`, and `.github/` are at the top level).
-3. Commit the files to the `main` branch.
-4. Open the repository's **Actions** tab and select **Build MoneyMate APK**.
-5. Wait for the workflow to finish successfully.
-6. Open the completed workflow run and download the **MoneyMate-debug-apk** artifact. It contains `app-debug.apk`.
-
-You can also run the workflow manually from Actions > Build MoneyMate APK > Run workflow.
-
+## Good to know
+- All records are in the app's own storage on the phone. Uninstalling or clearing app data erases them, so back up often. The app reminds you after 30 days.
+- You set the exchange rates yourself. They are never fetched.
+- Entries dated after today are shown as "Upcoming" and count only from their day.
+- The PIN hides the app from other people. It doesn't encrypt the stored data.

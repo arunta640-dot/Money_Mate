@@ -1,7 +1,7 @@
 'use strict';
 /* MoneyMate core: data store, money/FX helpers, migration, recurring engine, export. No UI here. */
 const MM = (function () {
-  const KEY = 'moneymate.v2', OLD_KEY = 'moneymate.v1', VERSION = '2.0.0';
+  const KEY = 'moneymate.v2', OLD_KEY = 'moneymate.v1', PREV_KEY = 'moneymate.v2.prev', PREV_DAY = 'moneymate.v2.prevDay', BAD_KEY = 'moneymate.v2.damaged', VERSION = '3.0.0';
 
   /* usd = units of currency per 1 USD. Defaults are approximate and editable in Settings. */
   const CURRENCIES = {
@@ -24,14 +24,19 @@ const MM = (function () {
       ['Shopping', 'Shopping', 'bag'], ['Bills', 'Bills', 'receipt'], ['Housing', 'Housing', 'home'],
       ['Health', 'Health', 'heart'], ['Entertainment', 'Leisure', 'play'], ['Education', 'Education', 'book'],
       ['Travel', 'Travel', 'plane'], ['Subscriptions', 'Subscriptions', 'repeat'], ['Family', 'Family', 'users'],
-      ['Other', 'Other', 'dots'],
+      ['Fees', 'Bank fees', 'bank'], ['Other', 'Other', 'dots'],
     ],
     income: [
       ['Salary', 'Salary', 'briefcase'], ['Business', 'Business', 'store'], ['Investments', 'Investments', 'trend'],
       ['Gifts', 'Gifts', 'gift'], ['Other', 'Other', 'dots'],
     ],
   };
-  const catList = (type) => CATS[type === 'income' ? 'income' : 'expense'].map(([id, label, icon]) => ({ id, label, icon }));
+  /* Built-in categories first, then the person's own ones, and "Other" always last. */
+  function catList(type) {
+    const k = type === 'income' ? 'income' : 'expense', all = CATS[k].map(([id, label, icon]) => ({ id, label, icon }));
+    const own = state ? state.cats.filter((c) => c.type === k).map((c) => ({ id: c.id, label: c.label, icon: c.icon, own: true })) : [];
+    return [...all.slice(0, -1), ...own, all[all.length - 1]];
+  }
   function cat(type, id) {
     if (type === 'transfer') return { id: 'Transfer', label: 'Transfer', icon: 'swap' };
     return catList(type).find((c) => c.id === id) || { id, label: id || 'Other', icon: 'dots' };
@@ -46,8 +51,8 @@ const MM = (function () {
   function blank() {
     return {
       v: 2,
-      settings: { base: 'BHD', theme: 'auto', hide: false, secure: false, lock: null, name: '', onboarded: false, lastBackup: null, rates: defaultRates() },
-      accounts: [], transactions: [], budgets: [], goals: [], recurring: [],
+      settings: { base: 'BHD', theme: 'auto', hide: false, secure: false, lock: null, name: '', onboarded: false, lastBackup: null, ratesAt: null, rates: defaultRates() },
+      accounts: [], transactions: [], budgets: [], goals: [], recurring: [], cats: [],
     };
   }
 
@@ -58,8 +63,9 @@ const MM = (function () {
   const ymOf = (s) => s.slice(0, 7);
   const addMonths = (ym, k) => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + k, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
   const daysIn = (ym) => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+  const addDays = (s, k) => { const d = parseD(s); d.setDate(d.getDate() + k); return dstr(d); };
   const parseD = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
-  const monthLabel = (ym, short) => parseD(ym + '-01').toLocaleDateString('en', short ? { month: 'short' } : { month: 'long', year: 'numeric' });
+  const monthLabel = (ym, short) => parseD(ym + '-01').toLocaleDateString('en-GB', short ? { month: 'short' } : { month: 'long', year: 'numeric' }).slice(0, short ? 3 : 40);
 
   /* ---------- FX + formatting ---------- */
   const decOf = (c) => (CURRENCIES[c] ? CURRENCIES[c].dec : 2);
@@ -67,22 +73,37 @@ const MM = (function () {
   const convert = (a, from, to) => (from === to ? a : (a / rateOf(from)) * rateOf(to));
   /* "1 base = X cur" for display */
   const pairRate = (cur, base) => rateOf(cur) / rateOf(base || state.settings.base);
+  /* Rounds first, so tiny leftovers never show as "-0.000". The minus sign is always the real one (−). */
   function fmt(n, c, o) {
     o = o || {};
     if (state.settings.hide && !o.force) return (c || '') + ' ••••';
-    const d = o.compact ? 0 : decOf(c);
-    const loc = c === 'INR' ? 'en-IN' : 'en-US';
+    const d = decOf(c), p = Math.pow(10, d); n = Math.round((Number.isFinite(+n) ? +n : 0) * p) / p;
+    const sign = n < 0 ? '−' : o.sign && n > 0 ? '+' : '', v = Math.abs(n), loc = c === 'INR' ? 'en-IN' : 'en-US';
     try {
-      return new Intl.NumberFormat(loc, { style: 'currency', currency: c, minimumFractionDigits: d, maximumFractionDigits: o.compact ? 1 : d, notation: o.compact ? 'compact' : 'standard', signDisplay: o.sign ? 'exceptZero' : 'auto' }).format(n);
-    } catch (e) { return c + ' ' + n.toFixed(d); }
+      const f = o.compact ? { minimumFractionDigits: 0, maximumFractionDigits: 1, notation: 'compact' } : { minimumFractionDigits: d, maximumFractionDigits: d };
+      return sign + new Intl.NumberFormat(loc, { style: 'currency', currency: c, ...f }).format(v);
+    } catch (e) { return sign + c + ' ' + v.toFixed(d); }
+  }
+  const roundTo = (n, c) => { const p = Math.pow(10, decOf(c)); const r = Math.round((n + Number.EPSILON) * p) / p; return r === 0 ? 0 : r; };
+  /* Strict reading of a typed amount. "1,73,250.50" and "1,500" are grouped, "12,5" is a decimal comma, "1.2.3" is refused. */
+  function parseAmt(v) {
+    let t = String(v == null ? '' : v).replace(/[\s\u00a0₹]/g, '').replace(/[٠-٩]/g, (x) => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace('٫', '.').replace(/٬/g, ',').replace('−', '-');
+    if (/^-?\d{1,3}(,\d{2,3})*,\d{3}(\.\d*)?$/.test(t)) t = t.replace(/,/g, '');
+    else if (/^-?\d*,\d{1,3}$/.test(t)) t = t.replace(',', '.');
+    return /^-?(\d+\.?\d*|\.\d+)$/.test(t) && Math.abs(+t) < 1e12 ? +t : NaN;
   }
 
   /* ---------- persistence ---------- */
-  let timer = null, lastError = null;
-  function save() {
+  let lastError = null, loadNote = null;
+  /* Returns false when the phone refused to store the data, so the screen never says "saved" by mistake. */
+  function save(quiet) {
     try { localStorage.setItem(KEY, JSON.stringify(state)); lastError = null; }
-    catch (e) { lastError = e; }
-    listeners.forEach((f) => f());
+    catch (e) {
+      try { localStorage.removeItem(PREV_KEY); localStorage.removeItem(PREV_DAY); localStorage.setItem(KEY, JSON.stringify(state)); lastError = null; } /* free the safety copy, try once more */
+      catch (e2) { lastError = e2; }
+    }
+    if (!quiet) listeners.forEach((f) => f());
+    return !lastError;
   }
   const onChange = (f) => listeners.push(f);
 
@@ -90,20 +111,52 @@ const MM = (function () {
   const num = (x, d) => (Number.isFinite(+x) ? +x : d || 0);
   const isCur = (c) => typeof c === 'string' && /^[A-Z]{3}$/.test(c);
 
+  const isDate = (d) => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d) && dstr(parseD(d)) === d;
+  const isYm = (m) => typeof m === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
+  const sid = (x) => String(x == null ? '' : x).replace(/[^\w.-]/g, '_').slice(0, 60);
+  const str = (x, n) => String(x == null ? '' : x).slice(0, n || 80);
+  const FREQS = { week: 'Every week', month: 'Every month', quarter: 'Every 3 months', half: 'Every 6 months', year: 'Every year' };
+  const STEP = { month: 1, quarter: 3, half: 6, year: 12 };
+
+  /* Checks every record, so one damaged line can never stop the app from opening. */
   function normalize(o) {
     if (!o || typeof o !== 'object') return null;
     if (o.v === 2) {
-      const s = blank();
-      Object.assign(s.settings, o.settings || {});
-      s.settings.rates = Object.assign(defaultRates(), (o.settings && o.settings.rates) || {});
-      for (const k of ['accounts', 'transactions', 'budgets', 'goals', 'recurring']) s[k] = Array.isArray(o[k]) ? o[k] : [];
-      s.accounts = s.accounts.filter((a) => a && a.id && isCur(a.currency));
-      const ids = new Set(s.accounts.map((a) => a.id));
-      s.transactions = s.transactions.filter((t) => t && t.id && ids.has(t.accountId) && num(t.amount) > 0 && /^\d{4}-\d\d-\d\d$/.test(t.date || ''));
+      const s = blank(), os = o.settings && typeof o.settings === 'object' ? o.settings : {}, list = (k) => (Array.isArray(o[k]) ? o[k].filter((x) => x && typeof x === 'object') : []);
+      const S = s.settings;
+      if (CURRENCIES[os.base]) S.base = os.base;
+      if (['auto', 'dark', 'light'].includes(os.theme)) S.theme = os.theme;
+      S.hide = !!os.hide; S.secure = !!os.secure; S.onboarded = !!os.onboarded; S.name = str(os.name, 30);
+      S.lastBackup = isDate(os.lastBackup) ? os.lastBackup : null; S.ratesAt = isDate(os.ratesAt) ? os.ratesAt : null;
+      if (os.lock && typeof os.lock.salt === 'string' && typeof os.lock.hash === 'string') S.lock = { salt: os.lock.salt, hash: os.lock.hash, fails: Math.max(0, num(os.lock.fails)), until: Math.max(0, num(os.lock.until)) };
+      for (const c in (os.rates || {})) if (isCur(c) && num(os.rates[c]) > 0) S.rates[c] = num(os.rates[c]);
+      s.cats = list('cats').filter((c) => c.id && c.label).map((c) => ({ id: sid(c.id), type: c.type === 'income' ? 'income' : 'expense', label: str(c.label, 20), icon: sid(c.icon) || 'dots' }));
+      s.accounts = list('accounts').filter((a) => a.id && isCur(a.currency)).map((a) => ({ id: sid(a.id), name: str(a.name, 30) || 'Account', type: sid(a.type) || 'bank', currency: a.currency, opening: num(a.opening) }));
+      const cur = {}; s.accounts.forEach((a) => { cur[a.id] = a.currency; });
+      s.transactions = list('transactions').filter((t) => t.id && cur[sid(t.accountId)] && num(t.amount) > 0 && isDate(t.date)).map((t) => {
+        const type = ['income', 'transfer'].includes(t.type) ? t.type : 'expense', acct = sid(t.accountId);
+        const r = { id: sid(t.id), type, amount: num(t.amount), currency: isCur(t.currency) ? t.currency : cur[acct], accountId: acct, category: type === 'transfer' ? 'Transfer' : str(t.category, 60) || 'Other', desc: str(t.desc, 60), date: t.date, note: str(t.note, 200), created: num(t.created) };
+        if (type === 'transfer') { r.toAccountId = sid(t.toAccountId); r.toAmount = num(t.toAmount, r.amount); if (num(t.fee) > 0) r.fee = num(t.fee); }
+        if (t.recurringId) r.recurringId = sid(t.recurringId);
+        return r;
+      });
+      s.budgets = list('budgets').filter((b) => b.id && b.category && num(b.limit) > 0).map((b) => ({ id: sid(b.id), category: str(b.category, 60), limit: num(b.limit), currency: isCur(b.currency) ? b.currency : S.base }));
+      s.goals = list('goals').filter((g) => g.id && num(g.target) > 0).map((g) => ({ id: sid(g.id), name: str(g.name, 40) || 'Goal', target: num(g.target), saved: Math.max(0, num(g.saved)), currency: isCur(g.currency) ? g.currency : S.base, deadline: isDate(g.deadline) ? g.deadline : null }));
+      s.recurring = list('recurring').filter((r) => r.id && num(r.amount) > 0 && (isDate(r.next) || isDate(r.start))).map((r) => {
+        const start = isDate(r.start) ? r.start : r.next, day = Math.min(31, Math.max(1, Math.round(num(r.day)) || Number(start.slice(8))));
+        const x = { id: sid(r.id), type: r.type === 'income' ? 'income' : 'expense', amount: num(r.amount), accountId: sid(r.accountId), category: str(r.category, 60) || 'Other', desc: str(r.desc, 60), day, start, freq: FREQS[r.freq] ? r.freq : 'month', active: r.active !== false };
+        x.next = isDate(r.next) ? r.next : firstNext(start, day, r.last); return x;
+      });
       return s;
     }
     if (Array.isArray(o.transactions) && Array.isArray(o.budgets) && Array.isArray(o.goals)) return migrateV1(o);
     return null;
+  }
+  /* Version 2 kept "last month recorded"; version 3 keeps the exact next date. */
+  function firstNext(start, day, last) {
+    let m = isYm(last) ? addMonths(last, 1) : ymOf(start), d = clampDay(m, day);
+    while (d < start) { m = addMonths(m, 1); d = clampDay(m, day); }
+    return d;
   }
 
   function migrateV1(o) {
@@ -112,104 +165,171 @@ const MM = (function () {
     s.settings.rates.INR = inrPerBhd * s.settings.rates.BHD;
     s.settings.base = o.currency === 'INR' ? 'INR' : 'BHD';
     const used = new Set();
-    o.transactions.forEach((t) => used.add(t.currency === 'INR' ? 'INR' : 'BHD'));
-    o.budgets.forEach((b) => used.add(b.currency === 'INR' ? 'INR' : 'BHD'));
+    o.transactions.forEach((t) => t && used.add(t.currency === 'INR' ? 'INR' : 'BHD'));
+    o.budgets.forEach((b) => b && used.add(b.currency === 'INR' ? 'INR' : 'BHD'));
     if (!used.size) return s; /* nothing to import: treat as a fresh install */
     const accByCur = {};
     ['BHD', 'INR'].filter((c) => used.has(c)).forEach((c) => {
       const a = { id: uid(), name: c === 'BHD' ? 'Main account' : 'India account', type: c === 'BHD' ? 'bank' : 'savings', currency: c, opening: 0 };
       accByCur[c] = a; s.accounts.push(a);
     });
-    s.transactions = o.transactions.filter((t) => t && num(t.amount) > 0 && /^\d{4}-\d\d-\d\d$/.test(t.date || '')).map((t) => {
+    s.transactions = o.transactions.filter((t) => t && num(t.amount) > 0 && isDate(t.date)).map((t) => {
       const c = t.currency === 'INR' ? 'INR' : 'BHD';
-      return { id: String(t.id || uid()), type: t.type === 'income' ? 'income' : 'expense', amount: num(t.amount), currency: c, accountId: accByCur[c].id, category: t.category || 'Other', desc: String(t.description || ''), date: t.date, note: '', created: num(t.created, Date.now()) };
+      return { id: sid(t.id || uid()), type: t.type === 'income' ? 'income' : 'expense', amount: num(t.amount), currency: c, accountId: accByCur[c].id, category: str(t.category, 60) || 'Other', desc: str(t.description, 60), date: t.date, note: '', created: num(t.created, Date.now()) };
     });
-    s.budgets = o.budgets.filter((b) => b && num(b.limit) > 0).map((b) => ({ id: String(b.id || uid()), category: b.category || 'Other', limit: num(b.limit), currency: b.currency === 'INR' ? 'INR' : 'BHD' }));
-    s.goals = o.goals.filter((g) => g && num(g.target) > 0).map((g) => ({ id: String(g.id || uid()), name: String(g.name || 'Goal'), target: num(g.target), saved: num(g.saved), currency: g.currency === 'INR' ? 'INR' : 'BHD', deadline: null }));
+    s.budgets = o.budgets.filter((b) => b && num(b.limit) > 0).map((b) => ({ id: sid(b.id || uid()), category: str(b.category, 60) || 'Other', limit: num(b.limit), currency: b.currency === 'INR' ? 'INR' : 'BHD' }));
+    s.goals = o.goals.filter((g) => g && num(g.target) > 0).map((g) => ({ id: sid(g.id || uid()), name: str(g.name, 40) || 'Goal', target: num(g.target), saved: num(g.saved), currency: g.currency === 'INR' ? 'INR' : 'BHD', deadline: null }));
     s.settings.onboarded = true;
     return s;
   }
 
+  const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const put = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); return true; } catch (e) { return false; } };
+  const read = (raw) => { try { return normalize(JSON.parse(raw)); } catch (e) { return null; } };
   function load() {
-    let s = null;
-    try { s = normalize(JSON.parse(localStorage.getItem(KEY))); } catch (e) { s = null; }
-    if (!s) { try { s = normalize(JSON.parse(localStorage.getItem(OLD_KEY))); } catch (e) { s = null; } }
+    const raw = get(KEY); let s = raw ? read(raw) : null; loadNote = null;
+    if (raw && !s) { /* damaged file: keep it, then open yesterday's safety copy */
+      put(BAD_KEY, raw); s = read(get(PREV_KEY));
+      loadNote = s ? 'Your data file was damaged, so MoneyMate opened its safety copy from ' + (get(PREV_DAY) || 'an earlier day') + '. Please check your latest entries.' : 'Your data file was damaged and could not be opened. If you have a backup file, restore it in Settings.';
+    } else if (raw && raw.length < 1500000 && get(PREV_DAY) !== today() && s.accounts.length) { if (put(PREV_KEY, raw)) put(PREV_DAY, today()); }
+    if (!s) s = read(get(OLD_KEY));
     state = s || blank();
     return state;
   }
-  function replaceAll(o) { const s = normalize(o); if (!s) return false; state = s; save(); return true; }
-  function reset() { state = blank(); save(); }
+  function replaceAll(o) { const s = normalize(o); if (!s) return false; state = s; runRecurring(true); return save(); }
+  function reset() { state = blank(); [OLD_KEY, PREV_KEY, PREV_DAY, BAD_KEY].forEach((k) => put(k, null)); return save(); }
+  /* One-step undo: take a copy before a delete, put it back if asked. */
+  const snap = () => JSON.stringify(state);
+  const unsnap = (t) => { state = JSON.parse(t); return save(); };
 
   /* ---------- queries ---------- */
   const acc = (id) => state.accounts.find((a) => a.id === id);
-  function balances() {
-    const b = {}; state.accounts.forEach((a) => (b[a.id] = num(a.opening)));
+  /* Entries dated after today are "upcoming": listed, but not counted in balances or totals until their day comes. */
+  const isDone = (t, at) => t.date <= (at || today());
+  function balances(at) {
+    at = at || today(); const b = {}; state.accounts.forEach((a) => (b[a.id] = num(a.opening)));
     state.transactions.forEach((t) => {
-      if (!(t.accountId in b)) return;
-      if (t.type === 'income') b[t.accountId] += t.amount;
-      else b[t.accountId] -= t.amount;
+      if (!isDone(t, at)) return;
+      if (t.accountId in b) b[t.accountId] += t.type === 'income' ? t.amount : -(t.amount + num(t.fee));
       if (t.type === 'transfer' && t.toAccountId in b) b[t.toAccountId] += num(t.toAmount, t.amount);
     });
+    state.accounts.forEach((a) => { b[a.id] = roundTo(b[a.id], a.currency); });
     return b;
   }
-  function netWorth() {
-    const b = balances(); let total = 0; const byCur = {};
+  function netWorth(at) {
+    const b = balances(at); let total = 0; const byCur = {};
     state.accounts.forEach((a) => { const v = convert(b[a.id], a.currency, state.settings.base); total += v; byCur[a.currency] = (byCur[a.currency] || 0) + b[a.id]; });
     return { total, byCur, balances: b };
   }
-  function monthStats(ym) {
-    const base = state.settings.base; let inc = 0, exp = 0; const byCat = {}; const big = [];
+  /* prefix = "2026-12" for a month or "2026" for a year. until = count only up to this date. */
+  function stats(prefix, until) {
+    const base = state.settings.base, end = until && until < today() ? until : today(); let inc = 0, exp = 0; const byCat = {}, big = [];
+    const add = (c, v) => { exp += v; byCat[c] = (byCat[c] || 0) + v; };
     state.transactions.forEach((t) => {
-      if (t.type === 'transfer' || ymOf(t.date) !== ym) return;
+      if (!t.date.startsWith(prefix) || t.date > end) return;
+      if (t.type === 'transfer') { if (t.fee > 0) add('Fees', convert(t.fee, t.currency, base)); return; }
       const v = convert(t.amount, t.currency, base);
-      if (t.type === 'income') inc += v; else { exp += v; byCat[t.category] = (byCat[t.category] || 0) + v; big.push({ t, v }); }
+      if (t.type === 'income') inc += v; else { add(t.category, v); if (!t.recurringId) big.push({ t, v }); }
     });
     big.sort((a, b) => b.v - a.v);
     return { inc, exp, net: inc - exp, rate: inc > 0 ? (inc - exp) / inc : null, byCat, big: big.slice(0, 5) };
   }
   function spentInCategory(category, ym, cur) {
-    return state.transactions.filter((t) => t.type === 'expense' && t.category === category && ymOf(t.date) === ym).reduce((s, t) => s + convert(t.amount, t.currency, cur), 0);
+    const now = today();
+    return state.transactions.reduce((s, t) => {
+      if (ymOf(t.date) !== ym || t.date > now) return s;
+      if (t.type === 'expense' && t.category === category) return s + convert(t.amount, t.currency, cur);
+      if (category === 'Fees' && t.type === 'transfer' && t.fee > 0) return s + convert(t.fee, t.currency, cur);
+      return s;
+    }, 0);
   }
-  function transferPairs(ym) {
-    const m = {};
+  /* Money moved between two currencies: totals, real average rate (fees included) and every transfer, newest first. */
+  function sentPairs(prefix) {
+    const m = {}, now = today();
     state.transactions.forEach((t) => {
-      if (t.type !== 'transfer' || ymOf(t.date) !== ym) return;
-      const a = acc(t.accountId), b = acc(t.toAccountId); if (!a || !b || a.currency === b.currency) return;
-      const k = a.currency + '>' + b.currency; const p = m[k] || (m[k] = { from: a.currency, to: b.currency, sent: 0, got: 0, n: 0 });
-      p.sent += t.amount; p.got += num(t.toAmount, 0); p.n++;
+      if (t.type !== 'transfer' || !t.date.startsWith(prefix) || t.date > now) return;
+      const a = acc(t.accountId), b = acc(t.toAccountId); if (!a || !b || a.currency === b.currency || !(num(t.toAmount) > 0)) return;
+      const k = a.currency + '>' + b.currency, p = m[k] || (m[k] = { from: a.currency, to: b.currency, sent: 0, got: 0, fee: 0, items: [] });
+      p.sent += t.amount; p.got += num(t.toAmount); p.fee += num(t.fee); p.items.push({ t, rate: num(t.toAmount) / t.amount });
     });
-    return Object.values(m);
+    return Object.values(m).map((p) => { p.items.sort((x, y) => y.t.date.localeCompare(x.t.date)); p.rate = p.got / p.sent; p.best = p.items.reduce((x, y) => (y.rate > x.rate ? y : x)); return p; }).sort((x, y) => y.items.length - x.items.length);
   }
   function monthsPresent() {
     const s = new Set(state.transactions.map((t) => ymOf(t.date))); s.add(ymOf(today()));
     return [...s].sort().reverse();
   }
+  /* Total balance at the end of each month (today for the current one), starting from the first entry. */
+  function trend(count) {
+    const now = today(), first = state.transactions.reduce((m, t) => (t.date < m ? t.date : m), now), out = [];
+    for (let i = count - 1; i >= 0; i--) { const ym = addMonths(ymOf(now), -i); if (ym < ymOf(first)) continue; const end = ym + '-' + pad(daysIn(ym)), at = end > now ? now : end; out.push({ ym, at, v: netWorth(at).total }); }
+    return out;
+  }
+  /* What the person types most often, for one-tap filling. */
+  function favourites(type) {
+    const from = addMonths(ymOf(today()), -3), m = {};
+    state.transactions.forEach((t) => {
+      if (t.type !== type || !t.desc || t.recurringId || ymOf(t.date) < from || !acc(t.accountId)) return;
+      const k = t.desc.toLowerCase(), x = m[k] || (m[k] = { desc: t.desc, category: t.category, accountId: t.accountId, n: 0, d: '' }); x.n++;
+      if (t.date >= x.d) { x.d = t.date; x.desc = t.desc; x.category = t.category; x.accountId = t.accountId; }
+    });
+    return Object.values(m).filter((x) => x.n > 1).sort((a, b) => b.n - a.n || b.d.localeCompare(a.d)).slice(0, 6);
+  }
+  function categoryFor(type, desc) {
+    const k = desc.trim().toLowerCase(); if (!k) return null; let hit = null;
+    state.transactions.forEach((t) => { if (t.type === type && t.desc.toLowerCase() === k && (!hit || t.date >= hit.date)) hit = t; });
+    return hit ? hit.category : null;
+  }
 
-  /* ---------- recurring engine ---------- */
+  /* ---------- recurring engine: every item keeps its exact next date ---------- */
   function clampDay(ym, day) { return ym + '-' + pad(Math.min(Math.max(1, day), daysIn(ym))); }
-  function runRecurring() {
-    const now = today(), cur = ymOf(now); let n = 0;
+  const stepDate = (d, freq, day) => (freq === 'week' ? addDays(d, 7) : clampDay(addMonths(ymOf(d), STEP[freq] || 1), day));
+  function runRecurring(quiet) {
+    const now = today(); let n = 0;
     state.recurring.forEach((r) => {
-      if (!r.active || !acc(r.accountId)) return;
-      let m = r.last ? addMonths(r.last, 1) : ymOf(r.start);
-      while (m <= cur) {
-        const d = clampDay(m, r.day);
-        if (d > now) break;
-        if (d >= r.start) {
-          state.transactions.push({ id: uid(), type: r.type, amount: r.amount, currency: acc(r.accountId).currency, accountId: r.accountId, category: r.category, desc: r.desc, date: d, note: 'Recurring', recurringId: r.id, created: Date.now() });
-          n++;
-        }
-        r.last = m; m = addMonths(m, 1);
+      const a = acc(r.accountId); if (!r.active || !a) return;
+      const have = new Set(state.transactions.filter((t) => t.recurringId === r.id).map((t) => t.date));
+      while (r.next <= now) {
+        if (!have.has(r.next)) { state.transactions.push({ id: uid(), type: r.type, amount: r.amount, currency: a.currency, accountId: r.accountId, category: r.category, desc: r.desc, date: r.next, note: 'Recurring', recurringId: r.id, created: Date.now() }); n++; }
+        r.next = stepDate(r.next, r.freq, r.day);
       }
     });
-    if (n) save();
+    if (n && !quiet) save();
     return n;
   }
-  function nextDue(r) {
-    const now = today(); let m = ymOf(now);
-    let d = clampDay(m, r.day);
-    if (d < now || (r.last && ymOf(d) <= r.last)) d = clampDay(addMonths(m, 1), r.day);
-    return d;
+  /* After a pause, carry on from today. Payments missed while paused are not added. */
+  function resume(r) { const now = today(); while (r.next < now) r.next = stepDate(r.next, r.freq, r.day); }
+  /* Everything still to come up to a date: repeating items and entries dated ahead. */
+  function upcoming(to) {
+    const now = today(), out = [];
+    state.recurring.forEach((r) => {
+      const a = acc(r.accountId); if (!r.active || !a) return;
+      for (let d = r.next, i = 0; d <= to && i < 60; d = stepDate(d, r.freq, r.day), i++) if (d > now) out.push({ date: d, type: r.type, amount: r.amount, currency: a.currency, accountId: a.id, category: r.category, desc: r.desc, recId: r.id });
+    });
+    state.transactions.forEach((t) => { if (t.date > now && t.date <= to && t.type !== 'transfer') out.push({ date: t.date, type: t.type, amount: t.amount, currency: t.currency, accountId: t.accountId, category: t.category, desc: t.desc, txId: t.id }); });
+    return out.sort((x, y) => x.date.localeCompare(y.date));
+  }
+  /* Average cost per month of an item, for the "fixed costs" total. */
+  const perMonth = (r) => (r.freq === 'week' ? (r.amount * 52) / 12 : r.amount / (STEP[r.freq] || 1));
+
+  /* Deleting an account must not change the balance of the others: money already moved is folded into their starting balance. */
+  function removeAccount(id) {
+    const now = today();
+    state.transactions.forEach((t) => {
+      if (t.type !== 'transfer' || t.date > now || (t.accountId !== id && t.toAccountId !== id)) return;
+      const from = acc(t.accountId), to = acc(t.toAccountId);
+      if (t.toAccountId === id && from && from.id !== id) from.opening = roundTo(num(from.opening) - t.amount - num(t.fee), from.currency);
+      if (t.accountId === id && to && to.id !== id) to.opening = roundTo(num(to.opening) + num(t.toAmount, t.amount), to.currency);
+    });
+    state.accounts = state.accounts.filter((a) => a.id !== id);
+    state.transactions = state.transactions.filter((t) => t.accountId !== id && t.toAccountId !== id);
+    state.recurring = state.recurring.filter((r) => r.accountId !== id);
+  }
+  function removeCategory(id) {
+    const c = state.cats.find((x) => x.id === id); if (!c) return;
+    state.cats = state.cats.filter((x) => x.id !== id);
+    state.transactions.forEach((t) => { if (t.category === id && t.type === c.type) t.category = 'Other'; });
+    state.recurring.forEach((r) => { if (r.category === id) r.category = 'Other'; });
+    state.budgets = state.budgets.filter((b) => b.category !== id);
   }
 
   /* ---------- PIN (a privacy lock for the UI, not encryption; data stays in app storage) ---------- */
@@ -220,8 +340,16 @@ const MM = (function () {
     h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
     return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
   }
-  const setPin = (pin) => { const salt = uid(); state.settings.lock = { salt, hash: hashPin(pin, salt) }; save(); };
-  const checkPin = (pin) => !!state.settings.lock && hashPin(pin, state.settings.lock.salt) === state.settings.lock.hash;
+  const setPin = (pin) => { const salt = uid(); state.settings.lock = { salt, hash: hashPin(pin, salt), fails: 0, until: 0 }; return save(); };
+  const pinWait = () => { const l = state.settings.lock; return l ? Math.max(0, Math.ceil((num(l.until) - Date.now()) / 1000)) : 0; };
+  /* Five wrong tries start a wait: 30 seconds, then 1, 2, 4... minutes, up to 15. It survives closing the app. */
+  function checkPin(pin) {
+    const l = state.settings.lock; if (!l || pinWait() > 0) return false;
+    if (hashPin(pin, l.salt) === l.hash) { if (l.fails) { l.fails = 0; l.until = 0; save(true); } return true; }
+    l.fails = num(l.fails) + 1;
+    if (l.fails >= 5) l.until = Date.now() + Math.min(900, 30 * Math.pow(2, l.fails - 5)) * 1000;
+    save(true); return false;
+  }
 
   /* ---------- export / backup ---------- */
   function download(name, content, mime) {
@@ -230,25 +358,28 @@ const MM = (function () {
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   function csv() {
-    const head = ['Date', 'Type', 'Account', 'Category', 'Description', 'Amount', 'Currency', 'To account', 'Amount received', 'Note'];
+    const head = ['Date', 'Type', 'Account', 'Category', 'Description', 'Amount', 'Currency', 'To account', 'Amount received', 'Fee', 'Note'];
     const rows = [...state.transactions].sort((a, b) => a.date.localeCompare(b.date)).map((t) => {
       const a = acc(t.accountId), b = t.toAccountId ? acc(t.toAccountId) : null;
-      return [t.date, t.type, a ? a.name : '', t.type === 'transfer' ? '' : t.category, t.desc || '', t.amount, t.currency, b ? b.name : '', t.type === 'transfer' ? num(t.toAmount, t.amount) : '', t.note || ''];
+      return [t.date, t.type, a ? a.name : '', t.type === 'transfer' ? '' : cat(t.type, t.category).label, t.desc || '', t.amount, t.currency, b ? b.name : '', t.type === 'transfer' ? num(t.toAmount, t.amount) : '', t.fee || '', t.note || ''];
     });
     return '﻿' + [head, ...rows].map((r) => r.map((v) => { v = String(v == null ? '' : v); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }).join(',')).join('\r\n');
   }
   function exportCSV() { download('moneymate-transactions-' + today() + '.csv', csv(), 'text/csv'); }
+  /* The date is only marked once the file is really saved (Android reports back through __mmSaved). */
   function backup() {
     const copy = JSON.parse(JSON.stringify(state)); copy.settings.lock = null; /* never write the PIN hash into a file */
-    state.settings.lastBackup = today(); save();
+    copy.settings.lastBackup = today();
     download('moneymate-backup-' + today() + '.json', JSON.stringify(copy, null, 2), 'application/json');
+    if (!window.AndroidBridge) markBackup();
   }
+  function markBackup() { state.settings.lastBackup = today(); return save(); }
 
   return {
-    VERSION, CURRENCIES, catList, cat, uid, load, save, onChange, replaceAll, reset, normalize,
-    get s() { return state; }, get lastError() { return lastError; },
-    today, ymOf, addMonths, monthLabel, parseD, daysIn, clampDay,
-    decOf, rateOf, convert, pairRate, fmt, num, acc, balances, netWorth, monthStats, spentInCategory, transferPairs, monthsPresent,
-    runRecurring, nextDue, setPin, checkPin, exportCSV, backup,
+    VERSION, CURRENCIES, FREQS, catList, cat, uid, load, save, onChange, replaceAll, reset, normalize, snap, unsnap,
+    get s() { return state; }, get lastError() { return lastError; }, get loadNote() { return loadNote; },
+    today, ymOf, addMonths, addDays, monthLabel, parseD, daysIn, clampDay, isDone, isDate,
+    decOf, rateOf, convert, pairRate, fmt, num, roundTo, parseAmt, acc, balances, netWorth, stats, spentInCategory, sentPairs, monthsPresent, trend, favourites, categoryFor,
+    runRecurring, resume, stepDate, upcoming, perMonth, removeAccount, removeCategory, setPin, checkPin, pinWait, exportCSV, csv, backup, markBackup,
   };
 })();

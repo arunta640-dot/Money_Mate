@@ -2,6 +2,7 @@ package com.moneymate.app
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -15,23 +16,28 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
+import android.widget.FrameLayout
+import org.json.JSONObject
+import java.io.File
 
 @Suppress("DEPRECATION")
 class MainActivity : Activity() {
     private lateinit var webView: WebView
-    private var pendingSave: ByteArray? = null
+    private lateinit var root: FrameLayout
+    private var pendingName: String? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
 
     private val darkBg = Color.rgb(10, 20, 22)
-    private val lightBg = Color.rgb(238, 242, 241)
+    private val lightBg = Color.rgb(241, 245, 244)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        applyBars(true)
-
+        pendingName = savedInstanceState?.getString(KEY_PENDING)
+        root = FrameLayout(this)
         webView = WebView(this)
-        webView.setBackgroundColor(darkBg)
+        root.addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        applyBars(phoneIsDark())
+
         with(webView.settings) {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -69,18 +75,23 @@ class MainActivity : Activity() {
         webView.addJavascriptInterface(Bridge(), "AndroidBridge")
 
         // Keep content clear of the status bar, navigation bar and keyboard (Android 15 draws edge-to-edge).
-        webView.setOnApplyWindowInsetsListener { v, insets ->
+        // The padding goes on a frame around the page, because a WebView ignores padding set on itself.
+        root.setOnApplyWindowInsetsListener { v, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
-                val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
                 v.setPadding(b.left, b.top, b.right, b.bottom)
+                WindowInsets.CONSUMED
             } else {
                 v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+                insets.consumeSystemWindowInsets()
             }
-            insets
         }
-        setContentView(webView)
+        setContentView(root)
         webView.loadUrl("file:///android_asset/index.html")
     }
+
+    private fun phoneIsDark(): Boolean =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
     private fun applyBars(dark: Boolean) {
         val bg = if (dark) darkBg else lightBg
@@ -95,7 +106,8 @@ class MainActivity : Activity() {
             }
             window.decorView.systemUiVisibility = flags
         }
-        if (::webView.isInitialized) webView.setBackgroundColor(bg)
+        root.setBackgroundColor(bg)
+        webView.setBackgroundColor(bg)
     }
 
     /** Methods the web app can call. Only local, bundled pages are ever loaded, so this surface is not reachable from the web. */
@@ -103,7 +115,10 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun saveFile(name: String, mime: String, content: String) {
             runOnUiThread {
-                pendingSave = content.toByteArray(Charsets.UTF_8)
+                // Kept in a private file, so the backup survives if Android closes the app behind the file picker.
+                val ok = try { pendingFile().writeText(content, Charsets.UTF_8); true } catch (e: Exception) { false }
+                if (!ok) { report(name, false); return@runOnUiThread }
+                pendingName = name
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = mime
@@ -112,11 +127,13 @@ class MainActivity : Activity() {
                 try {
                     startActivityForResult(intent, REQ_SAVE)
                 } catch (e: Exception) {
-                    pendingSave = null
-                    Toast.makeText(this@MainActivity, "No app available to save files", Toast.LENGTH_LONG).show()
+                    finishSave(null)
                 }
             }
         }
+
+        @JavascriptInterface
+        fun isDark(): Boolean = phoneIsDark()
 
         @JavascriptInterface
         fun setTheme(dark: Boolean) { runOnUiThread { applyBars(dark) } }
@@ -138,20 +155,39 @@ class MainActivity : Activity() {
                 fileCallback?.onReceiveValue(result)
                 fileCallback = null
             }
-            REQ_SAVE -> {
-                val uri = data?.data
-                val bytes = pendingSave
-                pendingSave = null
-                if (resultCode == RESULT_OK && uri != null && bytes != null) {
-                    try {
-                        contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                        Toast.makeText(this, "File saved", Toast.LENGTH_SHORT).show()
-                    } catch (e: Exception) {
-                        Toast.makeText(this, "Could not save the file", Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
+            REQ_SAVE -> finishSave(if (resultCode == RESULT_OK) data?.data else null)
         }
+    }
+
+    private fun pendingFile() = File(cacheDir, "pending-save")
+
+    /** Writes the waiting file to the place the person chose, then tells the page whether it really worked. */
+    private fun finishSave(uri: Uri?) {
+        val name = pendingName ?: "file"
+        val file = pendingFile()
+        val ok = uri != null && file.exists() && try {
+            val out = contentResolver.openOutputStream(uri)
+            if (out == null) false else { out.use { o -> file.inputStream().use { it.copyTo(o) } }; true }
+        } catch (e: Exception) {
+            false
+        }
+        file.delete()
+        pendingName = null
+        report(name, ok)
+    }
+
+    private fun report(name: String, ok: Boolean) {
+        webView.evaluateJavascript("window.__mmSaved && window.__mmSaved(${JSONObject.quote(name)}, $ok)", null)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_PENDING, pendingName)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        webView.evaluateJavascript("window.__mmDark && window.__mmDark(${phoneIsDark()})", null)
     }
 
     // Pausing the WebView makes Android flush localStorage to disk when the app goes to the background.
@@ -168,5 +204,6 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_PICK = 1001
         private const val REQ_SAVE = 1002
+        private const val KEY_PENDING = "pendingName"
     }
 }

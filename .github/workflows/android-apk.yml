@@ -2,7 +2,7 @@ name: Build MoneyMate APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "moneymate-3" ]
   workflow_dispatch:
 
 jobs:
@@ -20,11 +20,21 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
-        run: gradle :app:assembleDebug
+      - name: Use the permanent app key
+        env:
+          KEY: ${{ secrets.MONEYMATE_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "$KEY" | base64 -d > "$RUNNER_TEMP/moneymate.keystore"
+            echo "MONEYMATE_KEYSTORE=$RUNNER_TEMP/moneymate.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No MONEYMATE_KEY secret. This APK has a temporary key and can't be installed over another build."
+          fi
+      - name: Build APK
+        run: gradle :app:assembleRelease
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MoneyMate-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: MoneyMate-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

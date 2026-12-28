@@ -1,50 +1,43 @@
 'use strict';
-/* Tiny inline-SVG charts. No libraries, no network. Colours come from CSS variables. */
+/* Small inline-SVG charts. No libraries, no network. Colours come from CSS variables. */
 const Charts = (function () {
-  const SLOTS = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)'];
-  const colorFor = (i, isOther) => (isOther ? 'var(--s-other)' : SLOTS[i % SLOTS.length]);
+  /* Drawn at the real card width, so chart text stays the same size as the rest of the app. */
+  const width = () => Math.max(240, Math.min(window.innerWidth, 560) - 64);
+  const grid = (y, W) => `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="1"/>`;
 
-  /* items: [{label, value}] already sorted desc. Top 5 + "Other". 2px surface gaps between arcs. */
-  function donut(items) {
-    const top = items.slice(0, 5), rest = items.slice(5).reduce((s, x) => s + x.value, 0);
-    const segs = top.map((x, i) => ({ ...x, color: colorFor(i) }));
-    if (rest > 0) segs.push({ label: 'Other', value: rest, color: colorFor(0, true) });
-    const total = segs.reduce((s, x) => s + x.value, 0) || 1;
-    const r = 52, C = 2 * Math.PI * r, gap = segs.length > 1 ? 2.5 : 0; let off = 0;
-    const arcs = segs.map((s) => {
-      const len = Math.max(0.5, (s.value / total) * C - gap);
-      const el = `<circle cx="70" cy="70" r="${r}" fill="none" stroke="${s.color}" stroke-width="16" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`;
-      off += (s.value / total) * C; return el;
-    }).join('');
-    return { svg: `<svg viewBox="0 0 140 140" role="img" aria-label="Spending by category"><circle cx="70" cy="70" r="${r}" fill="none" stroke="var(--surface2)" stroke-width="16"/>${arcs}</svg>`, segs, total };
-  }
-
-  /* months: [{ym, label, inc, exp}]. Paired bars; tap a month to select it. */
-  function bars(months, selected, fmtCompact) {
-    const W = 340, H = 168, padL = 4, padB = 22, padT = 16, innerH = H - padB - padT;
-    const max = Math.max(1, ...months.map((m) => Math.max(m.inc, m.exp)));
-    const slot = (W - padL) / months.length, bw = Math.min(16, slot / 2 - 4);
-    const gridY = [0, 0.5, 1].map((f) => `<line x1="0" x2="${W}" y1="${padT + innerH * (1 - f)}" y2="${padT + innerH * (1 - f)}" stroke="var(--line)" stroke-width="1"/>`).join('');
+  /* months: [{ym, label, full, inc, exp}]. Paired bars from zero; tap a month to open it. */
+  function bars(months, selected, fmtTop, hidden) {
+    const W = width(), H = 176, padB = 24, padT = 24, innerH = H - padB - padT, slot = W / months.length;
+    const max = Math.max(1, ...months.map((m) => Math.max(m.inc, m.exp))), bw = Math.min(16, slot / 2 - 3);
     const bar = (x, v, color) => {
-      const h = v <= 0 ? 0 : Math.max(2, (v / max) * innerH), y = padT + innerH - h;
-      if (!h) return '';
-      const r = Math.min(4, h, bw / 2);
-      return `<path d="M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + bw - r}Q${x + bw},${y} ${x + bw},${y + r}V${y + h}Z" fill="${color}"/>`;
+      const h = v <= 0 ? 0 : Math.max(2, (v / max) * innerH), y = padT + innerH - h, r = Math.min(4, h, bw / 2);
+      return h ? `<path d="M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + bw - r}Q${x + bw},${y} ${x + bw},${y + r}V${y + h}Z" fill="${color}"/>` : '';
     };
     const cols = months.map((m, i) => {
-      const cx = padL + slot * i + slot / 2, sel = m.ym === selected;
-      return `<g data-act="pickMonth" data-id="${m.ym}" class="${sel ? 'sel' : ''}" role="button" aria-label="${m.label}: income ${Math.round(m.inc)}, spending ${Math.round(m.exp)}">
-        <rect x="${cx - slot / 2}" y="0" width="${slot}" height="${H}" fill="${sel ? 'var(--surface2)' : 'transparent'}" rx="8"/>
-        ${bar(cx - bw - 1, m.inc, 'var(--s1)')}${bar(cx + 1, m.exp, 'var(--s2)')}
-        <text x="${cx}" y="${H - 6}" text-anchor="middle">${m.label}</text></g>`;
+      const cx = slot * i + slot / 2, sel = m.ym === selected;
+      return `<g data-act="pickMonth" data-id="${m.ym}" class="${sel ? 'sel' : ''}" role="button" tabindex="0" aria-label="${m.full}${hidden ? '' : `: in ${Math.round(m.inc)}, out ${Math.round(m.exp)}`}">
+        <rect x="${cx - slot / 2}" y="${padT - 8}" width="${slot}" height="${H - padT + 8}" fill="${sel ? 'var(--surface2)' : 'transparent'}" rx="8"/>
+        ${bar(cx - bw - 1, m.inc, 'var(--in)')}${bar(cx + 1, m.exp, 'var(--out)')}
+        <text x="${cx}" y="${H - 8}" text-anchor="middle">${m.label}</text></g>`;
     }).join('');
-    return `<svg class="bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="Income and spending, last 6 months"><text x="${W}" y="${padT - 5}" text-anchor="end">${fmtCompact(max)}</text>${gridY}${cols}</svg>`;
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="Money in and out by month"><text x="${W}" y="12" text-anchor="end">${fmtTop(max)}</text>${grid(padT, W)}${cols}${grid(padT + innerH, W)}</svg>`;
   }
 
-  /* horizontal share strip for the hero: parts [{label,value,color}] */
-  function strip(parts) {
-    const total = parts.reduce((s, p) => s + p.value, 0) || 1;
-    return `<div class="split" role="img" aria-label="Net worth by currency">${parts.map((p) => `<i style="flex:${Math.max(0.02, p.value / total)};background:${p.color}"></i>`).join('')}</div>`;
+  /* pts: [{ym, label, full, v}]. One line; tap anywhere to read that month. */
+  function line(pts, selected, fmtSide) {
+    const W = width(), H = 176, padB = 24, padT = 24, innerH = H - padB - padT, side = 8;
+    let lo = Math.min(...pts.map((p) => p.v)), hi = Math.max(...pts.map((p) => p.v)); if (hi - lo < 1) { hi += 1; lo -= 1; }
+    const X = (i) => (pts.length === 1 ? W / 2 : side + (i * (W - side * 2)) / (pts.length - 1)), Y = (v) => padT + innerH - 12 - ((v - lo) / (hi - lo)) * (innerH - 24);
+    const path = pts.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(p.v).toFixed(1)}`).join('');
+    const slot = pts.length === 1 ? W : (W - side * 2) / (pts.length - 1), s = Math.max(0, pts.findIndex((p) => p.ym === selected));
+    const labels = pts.map((p, i) => `<text x="${X(i)}" y="${H - 8}" text-anchor="${i === 0 && pts.length > 1 ? 'start' : i === pts.length - 1 && pts.length > 1 ? 'end' : 'middle'}" ${i === 0 && pts.length > 1 ? 'dx="-8"' : i === pts.length - 1 && pts.length > 1 ? 'dx="8"' : ''} class="${i === s ? 'on' : ''}">${p.label}</text>`).join('');
+    const hits = pts.map((p, i) => `<rect data-act="pickTrend" data-id="${p.ym}" role="button" tabindex="0" aria-label="${p.full}" x="${X(i) - slot / 2}" y="0" width="${slot}" height="${H}" fill="transparent"/>`).join('');
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="Total balance by month"><text x="${W}" y="12" text-anchor="end">${fmtSide(hi)}</text>${grid(padT, W)}${grid(padT + innerH, W)}
+      <path d="${path}L${X(pts.length - 1)},${padT + innerH}L${X(0)},${padT + innerH}Z" fill="var(--in)" opacity=".12"/><line x1="${X(s)}" x2="${X(s)}" y1="${padT}" y2="${padT + innerH}" stroke="var(--muted)" stroke-width="1"/>
+      <path d="${path}" fill="none" stroke="var(--in)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(s)}" cy="${Y(pts[s].v)}" r="5" fill="var(--in)" stroke="var(--surface)" stroke-width="2"/>${labels}${hits}</svg>`;
   }
-  return { donut, bars, strip, colorFor };
+
+  /* Share strip for the top card: parts [{value,color}] */
+  const strip = (parts) => `<div class="strip" aria-hidden="true">${parts.map((p) => `<i style="flex:${p.value};background:${p.color}"></i>`).join('')}</div>`;
+  return { bars, line, strip };
 })();
