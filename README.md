@@ -12,7 +12,7 @@ A private, offline money manager for Android, built for people who earn in one c
 - **Goals** with the monthly amount needed to get there
 - **Insights** by month or year: where money went, change from the month before, in and out, balance over time, and every transfer with the best rate marked
 - **Your own categories**, one-tap filling for things you type often, and undo after every delete
-- **Privacy:** PIN lock (with a wait after 5 wrong tries), hide amounts, block screenshots
+- **Privacy:** PIN lock (with a wait after 5 wrong tries), fingerprint or phone lock code, hide amounts, block screenshots
 - **Your data:** backup, restore (also on first start) and spreadsheet export
 - Light, dark or automatic. No internet permission.
 
@@ -46,3 +46,4 @@ Android only installs an update over the old app when both have the same key. Wi
 - You set the exchange rates yourself. They are never fetched.
 - Entries dated after today are shown as "Upcoming" and count only from their day.
 - The PIN hides the app from other people. It doesn't encrypt the stored data.
+- Fingerprint unlock uses Android's own box (Android 9 or newer). The app only hears yes or no. Anyone who knows the phone's lock code can also open MoneyMate while it is on.

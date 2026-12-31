@@ -1,7 +1,7 @@
 'use strict';
 /* MoneyMate core: data store, money/FX helpers, migration, recurring engine, export. No UI here. */
 const MM = (function () {
-  const KEY = 'moneymate.v2', OLD_KEY = 'moneymate.v1', PREV_KEY = 'moneymate.v2.prev', PREV_DAY = 'moneymate.v2.prevDay', BAD_KEY = 'moneymate.v2.damaged', VERSION = '3.2.0';
+  const KEY = 'moneymate.v2', OLD_KEY = 'moneymate.v1', PREV_KEY = 'moneymate.v2.prev', PREV_DAY = 'moneymate.v2.prevDay', BAD_KEY = 'moneymate.v2.damaged', VERSION = '3.3.0';
 
   /* usd = units of currency per 1 USD. Defaults are approximate and editable in Settings. */
   const CURRENCIES = {
@@ -139,7 +139,7 @@ const MM = (function () {
       if (['auto', 'dark', 'light'].includes(os.theme)) S.theme = os.theme;
       S.noMove = !!os.noMove; S.hide = !!os.hide; S.secure = !!os.secure; S.onboarded = !!os.onboarded; S.name = str(os.name, 30);
       S.lastBackup = isDate(os.lastBackup) ? os.lastBackup : null; S.ratesAt = isDate(os.ratesAt) ? os.ratesAt : null;
-      if (os.lock && typeof os.lock.salt === 'string' && typeof os.lock.hash === 'string') S.lock = { salt: os.lock.salt, hash: os.lock.hash, fails: Math.max(0, num(os.lock.fails)), until: Math.max(0, num(os.lock.until)) };
+      if (os.lock && typeof os.lock.salt === 'string' && typeof os.lock.hash === 'string') S.lock = { salt: os.lock.salt, hash: os.lock.hash, fails: Math.max(0, num(os.lock.fails)), until: Math.max(0, num(os.lock.until)), finger: os.lock.finger === true };
       for (const c in (os.rates || {})) if (isCur(c) && num(os.rates[c]) > 0) S.rates[c] = num(os.rates[c]);
       s.cats = list('cats').filter((c) => c.id && c.label).map((c) => ({ id: sid(c.id), type: c.type === 'income' ? 'income' : 'expense', label: str(c.label, 20), icon: sid(c.icon) || 'dots' }));
       s.accounts = list('accounts').filter((a) => a.id && isCur(a.currency)).map((a) => ({ id: sid(a.id), name: str(a.name, 30) || 'Account', type: sid(a.type) || 'bank', currency: a.currency, opening: num(a.opening) }));
@@ -389,7 +389,9 @@ const MM = (function () {
     h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
     return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
   }
-  const setPin = (pin) => { const salt = uid(); state.settings.lock = { salt, hash: hashPin(pin, salt), fails: 0, until: 0 }; return save(); };
+  const setPin = (pin) => { const salt = uid(), old = state.settings.lock; state.settings.lock = { salt, hash: hashPin(pin, salt), fails: 0, until: 0, finger: !!(old && old.finger) }; return save(); };
+  /* Android checked the finger or the phone's own lock code, so earlier wrong PIN tries no longer matter. */
+  const passLock = () => { const l = state.settings.lock; if (l && (l.fails || l.until)) { l.fails = 0; l.until = 0; save(); } };
   const pinWait = () => { const l = state.settings.lock; return l ? Math.max(0, Math.ceil((num(l.until) - Date.now()) / 1000)) : 0; };
   /* Five wrong tries start a wait: 30 seconds, then 1, 2, 4... minutes, up to 15. It survives closing the app. */
   function checkPin(pin) {
@@ -430,6 +432,6 @@ const MM = (function () {
     get s() { return state; }, get lastError() { return lastError; }, get loadNote() { return loadNote; },
     today, ymOf, addMonths, addDays, monthLabel, parseD, daysIn, clampDay, isDone, isDate,
     decOf, rateOf, convert, pairRate, fmt, num, roundTo, parseAmt, acc, balances, netWorth, stats, spentInCategory, sentPairs, monthsPresent, trend, favourites, categoryFor, usedCats,
-    LOAN, people, owedTotals, findPerson, person, mergePeople, oldLoans, moveLoans, runRecurring, resume, stepDate, upcoming, perMonth, removeAccount, removeCategory, setPin, checkPin, pinWait, exportCSV, csv, backup, markBackup,
+    LOAN, people, owedTotals, findPerson, person, mergePeople, oldLoans, moveLoans, runRecurring, resume, stepDate, upcoming, perMonth, removeAccount, removeCategory, setPin, checkPin, passLock, pinWait, exportCSV, csv, backup, markBackup,
   };
 })();

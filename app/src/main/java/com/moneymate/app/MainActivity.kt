@@ -1,12 +1,19 @@
 package com.moneymate.app
 
+import android.annotation.TargetApi
 import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -26,6 +33,11 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private var pendingName: String? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
+
+    // Fingerprint: work that arrives while the app is not in front waits for onResume.
+    private var inFront = false
+    private var whenInFront: (() -> Unit)? = null
+    private var fingerCancel: CancellationSignal? = null
 
     private val darkBg = Color.rgb(10, 20, 22)
     private val lightBg = Color.rgb(241, 245, 244)
@@ -132,6 +144,16 @@ class MainActivity : Activity() {
             }
         }
 
+        /** "finger", "code" (screen lock only), "none" (the phone has no lock) or "no" (Android older than 9). */
+        @JavascriptInterface
+        fun fingerState(): String = try { readFingerState() } catch (e: Exception) { "no" }
+
+        /** Android shows its own box. The page only hears yes or no through __mmFinger(id, ok, code). */
+        @JavascriptInterface
+        fun askFinger(title: String, id: Int) {
+            runOnUiThread { inFrontDo { if (Build.VERSION.SDK_INT >= 28) showFinger(title, id) else tellFinger(id, false, -1) } }
+        }
+
         @JavascriptInterface
         fun isDark(): Boolean = phoneIsDark()
 
@@ -176,6 +198,49 @@ class MainActivity : Activity() {
         report(name, ok)
     }
 
+    private fun inFrontDo(work: () -> Unit) { if (inFront) work() else whenInFront = work }
+
+    private fun readFingerState(): String {
+        if (Build.VERSION.SDK_INT < 28) return "no"
+        val phoneLock = (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure
+        if (!phoneLock) return "none"
+        val finger = when {
+            Build.VERSION.SDK_INT >= 30 -> getSystemService(BiometricManager::class.java)
+                .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+            Build.VERSION.SDK_INT >= 29 -> getSystemService(BiometricManager::class.java).canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
+            else -> packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+        }
+        // Android 9 can't offer the phone's code in this box, so there it needs a finger reader.
+        return if (finger) "finger" else if (Build.VERSION.SDK_INT >= 29) "code" else "no"
+    }
+
+    @TargetApi(28)
+    private fun showFinger(title: String, id: Int) {
+        try {
+            fingerCancel?.cancel()
+            val cancel = CancellationSignal()
+            fingerCancel = cancel
+            val box = BiometricPrompt.Builder(this).setTitle(title)
+            if (Build.VERSION.SDK_INT >= 29) box.setConfirmationRequired(false)
+            when {
+                Build.VERSION.SDK_INT >= 30 -> box.setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                Build.VERSION.SDK_INT >= 29 -> box.setDeviceCredentialAllowed(true)
+                else -> box.setNegativeButton("Use PIN", mainExecutor) { _, _ -> tellFinger(id, false, 13) }
+            }
+            box.build().authenticate(cancel, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) = tellFinger(id, true, 0)
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) = tellFinger(id, false, errorCode)
+            })
+        } catch (e: Exception) {
+            tellFinger(id, false, -1)
+        }
+    }
+
+    private fun tellFinger(id: Int, ok: Boolean, code: Int) = inFrontDo {
+        webView.evaluateJavascript("window.__mmFinger && window.__mmFinger($id, $ok, $code)", null)
+    }
+
     private fun report(name: String, ok: Boolean) {
         webView.evaluateJavascript("window.__mmSaved && window.__mmSaved(${JSONObject.quote(name)}, $ok)", null)
     }
@@ -191,8 +256,13 @@ class MainActivity : Activity() {
     }
 
     // Pausing the WebView makes Android flush localStorage to disk when the app goes to the background.
-    override fun onPause() { super.onPause(); webView.onPause() }
-    override fun onResume() { super.onResume(); webView.onResume() }
+    override fun onPause() { super.onPause(); inFront = false; webView.onPause() }
+    override fun onResume() {
+        super.onResume()
+        webView.onResume()
+        inFront = true
+        whenInFront?.let { whenInFront = null; it() }
+    }
 
     override fun onBackPressed() {
         // Let the web app close sheets / go back a screen first; exit only from the home screen.

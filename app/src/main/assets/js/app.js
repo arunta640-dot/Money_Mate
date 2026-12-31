@@ -68,6 +68,7 @@
     alert: '<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>', check: '<path d="M5 12l5 5 9-10"/>',
     erase: '<path d="M9 6h11v12H9l-6-6z"/><path d="M12 10l4 4M16 10l-4 4"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    finger: '<path d="M6 8a7 7 0 0 1 12.5 4c0 2 .1 3.6-.4 5.5"/><path d="M5.3 11.5c.2 2.5-.2 4.3-1 6"/><path d="M8.5 19.5c.8-2 1-4.3 1-7.5a2.5 2.5 0 0 1 5 0c0 3.5-.3 6-1.2 8.5"/><path d="M12 12c0 3-.1 5-.9 7.5"/>',
   };
   const ic = (n, c) => `<svg class="ic ${c || ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ICONS.dots}</svg>`;
   const tile = (n) => `<span class="tile">${ic(n)}</span>`;
@@ -370,7 +371,7 @@
     <h2 class="sec">Accounts<button class="link" data-act="newAccount">Add</button></h2><div class="list">${s.accounts.map((a) => `<button class="row" data-act="editAccount" data-id="${a.id}">${tile(accIcon(a.type))}<span class="grow"><span class="t1">${esc(a.name)}</span><span class="t2">${typeName(a.type)} · ${a.currency}</span></span>${ic('next', 'sm')}</button>`).join('') || empty('No accounts yet', 'Add the place where your money is kept.')}</div>
     <h2 class="sec">Your own categories<button class="link" data-act="newCat">Add</button></h2><div class="list">${s.cats.map((c) => `<button class="row" data-act="editCat" data-id="${c.id}">${tile(c.icon)}<span class="grow"><span class="t1">${esc(c.label)}</span><span class="t2">${c.type === 'income' ? 'Income' : 'Expense'}</span></span>${ic('next', 'sm')}</button>`).join('') || empty('None yet', 'Add one if the ready-made categories don\'t fit.')}</div>
     <h2 class="sec">Look</h2>${seg([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], set.theme, 'theme', 'Light or dark')}
-    <h2 class="sec">Privacy</h2><div class="list">${setRow('PIN lock', 'Ask for a 4-digit PIN when the app opens.', sw(set.lock, 'toggleLock', 'PIN lock'))}${set.lock ? `<button class="row" data-act="changePin"><span class="grow t1">Change PIN</span>${ic('next', 'sm')}</button>` : ''}${setRow('Hide amounts', 'Show dots in place of money.', sw(set.hide, 'toggleHide', 'Hide amounts'))}${setRow('Protect screen', 'No screenshots, and nothing shows in recent apps.', sw(set.secure, 'toggleSecure', 'Protect screen'))}</div>
+    <h2 class="sec">Privacy</h2><div class="list">${setRow('PIN lock', 'Ask for a 4-digit PIN when the app opens.', sw(set.lock, 'toggleLock', 'PIN lock'))}${set.lock ? `<button class="row" data-act="changePin"><span class="grow t1">Change PIN</span>${ic('next', 'sm')}</button>` : ''}${fingerState() !== 'no' ? setRow('Fingerprint unlock', 'Open with your finger or your phone\'s lock code. Your MoneyMate PIN works too.', sw(set.lock && set.lock.finger, 'toggleFinger', 'Fingerprint unlock')) : ''}${setRow('Hide amounts', 'Show dots in place of money.', sw(set.hide, 'toggleHide', 'Hide amounts'))}${setRow('Protect screen', 'No screenshots, and nothing shows in recent apps.', sw(set.secure, 'toggleSecure', 'Protect screen'))}</div>
     <h2 class="sec">Your data</h2><div class="card"><p class="s2 muted">Everything is kept on this phone only. Last backup: <b>${set.lastBackup ? dayLabel(set.lastBackup) : 'never'}</b>.</p>
       <div class="btns gap"><button class="btn second" data-act="backupNow">${ic('download')}Back up</button><label class="btn second" style="cursor:pointer">${ic('upload')}Restore<input type="file" class="restore" accept=".json,application/json" hidden></label></div>
       <button class="btn second full-w s2" style="margin-top:8px" data-act="exportCsv">Save as a spreadsheet (CSV)</button><button class="btn danger full-w s2" style="margin-top:8px" data-act="eraseAll">Erase everything</button></div>
@@ -660,12 +661,21 @@
   }
 
   /* =================== PIN =================== */
+  /* Fingerprint or the phone's own lock code. Android does the checking and only answers yes or no (window.__mmFinger).
+     fingerState: 'finger' | 'code' (a screen lock but no saved finger) | 'none' (the phone has no lock) | 'no' (not possible here). */
+  let fingerId = 0, fingerCb = null, fingerQuiet = 0, fingerAgain = 0;
+  const fingerState = () => bridge('fingerState') || 'no';
+  const fingerOn = () => { const l = S().settings.lock, f = fingerState(); return !!(l && l.finger) && (f === 'finger' || f === 'code'); };
+  function askFinger(title, cb) { fingerCb = cb; try { window.AndroidBridge.askFinger(title, ++fingerId); } catch (e) { window.__mmFinger(fingerId, false, -1); } }
+  window.__mmFinger = (id, ok, code) => { if (id !== fingerId || !fingerCb) return; const cb = fingerCb; fingerCb = null; fingerQuiet = Date.now() + 1500; cb(ok === true, code); };
+  /* Opens the fingerprint box by itself on the lock screen, but never again straight after the person closed it. */
+  function autoFinger() { const el = lockEl(); if (el && !document.hidden && !fingerCb && Date.now() > fingerQuiet && fingerOn()) $('[data-k=finger]', el).click(); }
   const lockEl = () => $('#layer .full[data-lock]');
   const sealBehind = (on) => { ['#app', '.nav'].forEach((q) => { $(q).inert = on; }); $$('#layer > *').forEach((e) => { if (!e.dataset.lock) e.inert = on; }); };
   function pinPad(o) {
     const el = document.createElement('div'); el.className = 'full'; el.style.zIndex = o.lock ? 70 : 60; if (o.lock) el.dataset.lock = '1'; let pin = '', busy = false, tick = null;
     el.innerHTML = `<div class="in lockbox"><div class="mark">${ic('lock')}</div><h1 class="title">${esc(o.title)}</h1><p class="muted s2" role="status">${esc(o.sub || '')}</p><div class="dots" aria-hidden="true">${'<i></i>'.repeat(4)}</div>
-      <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" data-k="${n}">${n}</button>`).join('')}<button type="button" class="plain" data-k="x" ${o.lock ? 'style="visibility:hidden"' : ''}>Cancel</button><button type="button" data-k="0">0</button><button type="button" class="plain" data-k="d" aria-label="Delete the last digit">${ic('erase')}</button></div><button type="button" class="link" data-k="forgot" hidden>Forgot your PIN?</button></div>`;
+      <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" data-k="${n}">${n}</button>`).join('')}<button type="button" class="plain" data-k="x" ${o.lock ? 'style="visibility:hidden"' : ''}>Cancel</button><button type="button" data-k="0">0</button><button type="button" class="plain" data-k="d" aria-label="Delete the last digit">${ic('erase')}</button></div>${o.finger && fingerOn() ? `<button type="button" class="btn second fingerbtn" data-k="finger">${ic('finger')}${fingerState() === 'finger' ? 'Use fingerprint' : 'Use phone lock'}</button>` : ''}<button type="button" class="link" data-k="forgot" hidden>Forgot your PIN?</button></div>`;
     const say = (m) => { $('[role=status]', el).textContent = m; }, dots = () => $$('.dots i', el).forEach((d, i) => d.classList.toggle('on', i < pin.length));
     const api = { close: () => { clearInterval(tick); el.remove(); if (o.lock) sealBehind(false); }, clear: (m) => { pin = ''; dots(); say(m); },
       fail: (m) => { api.clear(m); const d = $('.dots', el); d.classList.remove('shake'); void d.offsetWidth; d.classList.add('shake'); if (o.check) wait(); } };
@@ -677,6 +687,13 @@
     el.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-k]'); if (!b || busy) return; const k = b.dataset.k;
       if (k === 'x') return api.close();
+      if (k === 'finger') {
+        return askFinger(o.lock ? 'Open MoneyMate' : 'Is it you?', (ok, code) => {
+          if (!el.isConnected) return; if (ok) { MM.passLock(); return o.finger(api); }
+          if (o.lock && code === 5 && Date.now() - fingerAgain > 3000) { fingerAgain = Date.now(); fingerQuiet = 0; setTimeout(autoFinger, 400); return; } /* 5: Android closed the box itself, for example when the app was left */
+          if (!(MM.pinWait() > 0)) say(code === 7 || code === 9 ? 'Too many tries with the finger. Type your PIN.' : 'Type your PIN, or try again');
+        });
+      }
       if (k === 'forgot') { if (await ask({ title: 'Forgot your PIN?', body: 'A PIN can\'t be recovered. You can erase the app, set it up again and restore your backup file. Without a backup, your records are lost.', ok: 'Erase the app', cancel: 'Keep trying', danger: true, z: 80 })) { api.close(); eraseNow(); } return; }
       if (o.check && MM.pinWait() > 0) return;
       if (k === 'd') pin = pin.slice(0, -1); else if (pin.length < 4) pin += k; dots();
@@ -686,13 +703,13 @@
   }
   function showLock() {
     if (!S().settings.lock || lockEl()) return; if (document.activeElement) document.activeElement.blur();
-    pinPad({ title: 'Enter your PIN', sub: 'MoneyMate is locked', lock: true, check: true, done: (p, a) => (MM.checkPin(p) ? a.close() : a.fail('Wrong PIN. Try again.')) }); sealBehind(true);
+    pinPad({ title: 'Enter your PIN', sub: 'MoneyMate is locked', lock: true, check: true, finger: (a) => a.close(), done: (p, a) => (MM.checkPin(p) ? a.close() : a.fail('Wrong PIN. Try again.')) }); sealBehind(true); autoFinger();
   }
-  function setupPin() {
+  function setupPin(after) {
     let first = null;
-    pinPad({ title: 'Choose a PIN', sub: 'Type 4 digits', done: (p, a) => { if (!first) { first = p; a.clear('Type it once more'); } else if (p === first) { MM.setPin(p); a.close(); toast('PIN lock is on'); } else { first = null; a.fail('They didn\'t match. Choose again.'); } } });
+    pinPad({ title: 'Choose a PIN', sub: 'Type 4 digits', done: (p, a) => { if (!first) { first = p; a.clear('Type it once more'); } else if (p === first) { MM.setPin(p); a.close(); if (after) { render(); after(); } else toast('PIN lock is on'); } else { first = null; a.fail('They didn\'t match. Choose again.'); } } });
   }
-  const confirmPin = (sub, then) => pinPad({ title: 'Enter your PIN', sub, check: true, done: (p, a) => { if (MM.checkPin(p)) { a.close(); then(); } else a.fail('Wrong PIN. Try again.'); } });
+  const confirmPin = (sub, then) => pinPad({ title: 'Enter your PIN', sub, check: true, finger: (a) => { a.close(); then(); }, done: (p, a) => { if (MM.checkPin(p)) { a.close(); then(); } else a.fail('Wrong PIN. Try again.'); } });
 
   /* =================== FIRST START =================== */
   const onbNew = () => ({ step: 1, name: '', base: 'BHD', acctName: 'Main account', type: 'bank', opening: '' });
@@ -718,6 +735,12 @@
   }
 
   /* =================== DATA =================== */
+  function fingerSwitch() {
+    const l = S().settings.lock; if (l && l.finger) { l.finger = false; return saved('Fingerprint unlock is off'); }
+    if (fingerState() === 'none') return ask({ title: 'Your phone has no lock yet', body: 'Add a fingerprint or a screen lock in your phone\'s settings first. Then turn this on.', ok: 'OK', cancel: 'Close' });
+    const go = () => { picker(); askFinger('Turn on fingerprint unlock', (ok) => { setTimeout(() => { noLockUntil = 0; }, 1500); if (ok) { S().settings.lock.finger = true; saved('Fingerprint unlock is on'); } else toast('Fingerprint unlock is still off'); }); };
+    if (l) go(); else setupPin(go);
+  }
   const picker = () => { noLockUntil = Date.now() + 120000; }; /* our own file window should not trigger the PIN lock */
   async function restoreFile(input) {
     const file = input.files && input.files[0]; if (!file) return; let obj = null, norm = null;
@@ -760,7 +783,7 @@
     step: (el) => { const d = Number(el.dataset.dir); if (el.dataset.scope === 'bud') ui.budMonth = MM.addMonths(ui.budMonth, d); else { ui.insMonth = MM.addMonths(ui.insMonth, ui.insMode === 'year' ? d * 12 : d); if (ui.insMonth > thisMonth()) ui.insMonth = thisMonth(); } render(); },
     pickMonth: (el) => { if (el.dataset.id > thisMonth()) return; ui.insMonth = el.dataset.id; ui.insMode = 'month'; render(); window.scrollTo(0, 0); }, pickTrend: (el) => { ui.trend = el.dataset.id; render(); },
     theme: (el) => { S().settings.theme = el.dataset.id; applyTheme(); MM.save(); }, toggleHide: () => { S().settings.hide = !S().settings.hide; MM.save(); }, toggleSecure: () => { S().settings.secure = !S().settings.secure; applySecure(); MM.save(); },
-    toggleLock: () => { if (S().settings.lock) confirmPin('To turn the lock off', () => { S().settings.lock = null; saved('PIN lock is off'); }); else setupPin(); }, changePin: () => confirmPin('Then choose a new one', setupPin),
+    toggleLock: () => { if (S().settings.lock) confirmPin('To turn the lock off', () => { S().settings.lock = null; saved('PIN lock is off'); }); else setupPin(); }, changePin: () => confirmPin('Then choose a new one', () => setupPin()), toggleFinger: fingerSwitch,
     exportCsv: () => { if (!S().transactions.length) return toast('Nothing to save yet'); picker(); MM.exportCSV(); }, backupNow: () => { picker(); MM.backup(); if (!window.AndroidBridge) toast('Backup saved'); },
     eraseAll: async () => { if (await ask({ title: 'Erase everything?', body: 'All accounts, entries, budgets and goals on this phone will be gone for good. Make a backup first if you may need them.', ok: 'Erase', danger: true })) eraseNow(); },
     onbBack: () => { const f = $('form[data-form=onb2]'); onb.acctName = f.elements.name.value; onb.type = f.elements.type.value; onb.opening = f.elements.opening.value; onb.step = 1; showOnboarding(); },
@@ -819,7 +842,7 @@
     if (ui.budMonth === MM.ymOf(day)) ui.budMonth = MM.ymOf(now); if (ui.insMonth === MM.ymOf(day)) ui.insMonth = MM.ymOf(now); day = now; if (!n) render();
   }
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { if (Date.now() > noLockUntil) showLock(); } else { if (noLockUntil && Date.now() > noLockUntil) showLock(); noLockUntil = 0; if (S().settings.onboarded) wake(); }
+    if (document.hidden) { if (Date.now() > noLockUntil) showLock(); } else { if (noLockUntil && Date.now() > noLockUntil) showLock(); noLockUntil = 0; if (S().settings.onboarded) wake(); autoFinger(); }
   });
   let wide = window.innerWidth; window.addEventListener('resize', () => { if (window.innerWidth !== wide) { wide = window.innerWidth; if (ui.tab === 'insights') render(); } });
 

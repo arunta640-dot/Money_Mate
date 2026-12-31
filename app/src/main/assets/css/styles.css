@@ -228,6 +228,7 @@ body.onb .nav{display:none}
 .pad button.plain{background:none;border:0;font-size:var(--f2);color:var(--muted)}
 .pad button:active{background:var(--surface2)}
 .pad.wait button{opacity:.4}
+.lockbox .fingerbtn{display:flex;width:100%;max-width:288px;margin:0 auto 24px}
 .shake{animation:shake .3s}
 @keyframes shake{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
 @media (prefers-reduced-motion:reduce){*,*:after{animation:none!important;transition:none!important}}
