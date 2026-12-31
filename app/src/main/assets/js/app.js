@@ -190,7 +190,7 @@
   const owesWord = (x) => { const p = x.open.some((c) => x.by[c] > 0), m = x.open.some((c) => x.by[c] < 0); return p && m ? 'You both owe' : p ? 'Owes you' : m ? 'You owe' : 'All settled'; };
   function personRow(x) {
     const amts = x.open.map((c) => money(Math.abs(x.by[c]), c)), due = x.open.length && x.p.due && !x.late ? ` · by ${shortDate(x.p.due)}` : '';
-    return `<button class="row" data-act="openPerson" data-id="${x.p.id}">${tile('users')}<span class="grow"><span class="t1">${esc(x.p.name)}</span><span class="t2">${owesWord(x)}${due}${x.late ? ` · <b class="warn">Late since ${shortDate(x.p.due)}</b>` : ''}</span></span>${amts.length ? `<span class="amt num">${amts[0]}${amts.slice(1).map((a) => `<small>${a}</small>`).join('')}</span>` : ic('check', 'sm')}</button>`;
+    return `<button class="row" data-act="openPerson" data-id="${x.p.id}">${tile('users')}<span class="grow"><span class="t1">${esc(x.p.name)}</span><span class="t2">${owesWord(x)}${due}${x.late ? ` · <b class="warn nb">Late since ${shortDate(x.p.due)}</b>` : ''}</span></span>${amts.length ? `<span class="amt num">${amts[0]}${amts.slice(1).map((a) => `<small>${a}</small>`).join('')}</span>` : ic('check', 'sm')}</button>`;
   }
   const moveCard = () => { if (S().settings.noMove) return ''; const n = MM.oldLoans().groups.reduce((t, g) => t + g.ids.length, 0); return n ? `<div class="list gap"><button class="row" data-act="openMove">${tile('users')}<span class="grow"><span class="t1">Move your old loans</span><span class="t2 wrap">${plural(n, 'entry', 'entries')} counted as spending or income ${n === 1 ? 'is' : 'are'} really money you lent or got back.</span></span>${ic('next', 'sm')}</button></div>` : ''; };
 
@@ -247,7 +247,7 @@
     return topbar('Activity') + `<div class="search"><div>${ic('search')}<input id="q" type="search" placeholder="Search" value="${esc(ui.q)}" aria-label="Search by name, category, account or amount"></div><button class="icon-btn" data-act="exportCsv" aria-label="Save as a spreadsheet file">${ic('download')}</button></div>
       <div class="two tight"><select id="fMonth" aria-label="Month"><option value="all">All months</option>${months.map((m) => `<option value="${m}" ${ui.actMonth === m ? 'selected' : ''}>${MM.monthLabel(m)}</option>`).join('')}</select>
       <select id="fAcc" aria-label="Account"><option value="all">All accounts</option>${s.accounts.map((a) => `<option value="${a.id}" ${ui.actAcc === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>
-      <div class="chips fill" style="margin-top:8px;margin-bottom:16px">${[['all', 'All'], ['expense', 'Expenses'], ['income', 'Income'], ['transfer', 'Transfers'], ['loan', 'Loans']].map(([k, l]) => `<button class="chip" data-act="filterType" data-id="${k}" aria-pressed="${ui.actType === k}">${l}</button>`).join('')}</div><div id="actList">${actList()}</div>`;
+      <div class="chips fill" style="margin-top:8px;margin-bottom:16px">${[['all', 'All'], ['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer'], ['loan', 'Loans']].map(([k, l]) => `<button class="chip" data-act="filterType" data-id="${k}" aria-pressed="${ui.actType === k}">${l}</button>`).join('')}</div><div id="actList">${actList()}</div>`;
   }
   const refreshList = () => { ui.limit = 60; $('#actList').innerHTML = actList(); };
 

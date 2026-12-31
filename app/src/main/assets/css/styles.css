@@ -36,6 +36,7 @@ h1,h2,h3,p{margin:0}
 .muted{color:var(--muted)}.pos{color:var(--pos)}.neg{color:var(--neg)}.warn{color:var(--warn)}
 .s1{font-size:var(--f1)}.s2{font-size:var(--f2)}
 .grow{flex:1;min-width:0}
+.nb{white-space:nowrap}
 [hidden]{display:none!important}
 
 /* page frame: every page starts with the same 56px bar and the same first row at 64px */
