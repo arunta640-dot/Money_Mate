@@ -37,7 +37,5 @@ const Charts = (function () {
       <path d="${path}" fill="none" stroke="var(--in)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(s)}" cy="${Y(pts[s].v)}" r="5" fill="var(--in)" stroke="var(--surface)" stroke-width="2"/>${labels}${hits}</svg>`;
   }
 
-  /* Share strip for the top card: parts [{value,color}] */
-  const strip = (parts) => `<div class="strip" aria-hidden="true">${parts.map((p) => `<i style="flex:${p.value};background:${p.color}"></i>`).join('')}</div>`;
-  return { bars, line, strip };
+  return { bars, line };
 })();

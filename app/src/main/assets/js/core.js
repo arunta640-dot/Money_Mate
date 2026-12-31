@@ -1,7 +1,7 @@
 'use strict';
 /* MoneyMate core: data store, money/FX helpers, migration, recurring engine, export. No UI here. */
 const MM = (function () {
-  const KEY = 'moneymate.v2', OLD_KEY = 'moneymate.v1', PREV_KEY = 'moneymate.v2.prev', PREV_DAY = 'moneymate.v2.prevDay', BAD_KEY = 'moneymate.v2.damaged', VERSION = '3.1.0';
+  const KEY = 'moneymate.v2', OLD_KEY = 'moneymate.v1', PREV_KEY = 'moneymate.v2.prev', PREV_DAY = 'moneymate.v2.prevDay', BAD_KEY = 'moneymate.v2.damaged', VERSION = '3.2.0';
 
   /* usd = units of currency per 1 USD. Defaults are approximate and editable in Settings. */
   const CURRENCIES = {
@@ -18,29 +18,33 @@ const MM = (function () {
     PKR: { name: 'Pakistani Rupee', dec: 2, usd: 280 },
   };
 
+  /* id, label, icon, 1 = always shown. The rest stay behind "More" until they are used. */
   const CATS = {
     expense: [
-      ['Food', 'Dining', 'food'], ['Groceries', 'Groceries', 'cart'], ['Transport', 'Transport', 'car'],
-      ['Shopping', 'Shopping', 'bag'], ['Bills', 'Bills', 'receipt'], ['Housing', 'Housing', 'home'],
-      ['Health', 'Health', 'heart'], ['Entertainment', 'Leisure', 'play'], ['Education', 'Education', 'book'],
-      ['Travel', 'Travel', 'plane'], ['Subscriptions', 'Subscriptions', 'repeat'], ['Family', 'Family', 'users'],
-      ['Fees', 'Bank fees', 'bank'], ['Other', 'Other', 'dots'],
+      ['Food', 'Dining', 'food', 1], ['Groceries', 'Groceries', 'cart', 1], ['Transport', 'Transport', 'car', 1], ['Fuel', 'Fuel', 'fuel', 1],
+      ['Shopping', 'Shopping', 'bag', 1], ['Bills', 'Bills', 'receipt', 1], ['Phone', 'Phone', 'phone', 1], ['Housing', 'Housing', 'home', 1],
+      ['Family', 'Family', 'users', 1], ['Health', 'Health', 'heart', 1], ['Clothes', 'Clothes', 'shirt'], ['Care', 'Self care', 'scissors'],
+      ['HomeItems', 'Home items', 'sofa'], ['Entertainment', 'Leisure', 'play'], ['Fitness', 'Fitness', 'gym'], ['Travel', 'Travel', 'plane'],
+      ['Subscriptions', 'Monthly plans', 'repeat'], ['Education', 'Education', 'book'], ['GiftsOut', 'Gifts', 'gift'], ['Charity', 'Charity', 'charity'],
+      ['Insurance', 'Insurance', 'umbrella'], ['EMI', 'EMI', 'calendar'], ['Documents', 'Documents', 'passport'], ['Fees', 'Bank fees', 'bank'], ['Other', 'Other', 'dots', 1],
     ],
     income: [
-      ['Salary', 'Salary', 'briefcase'], ['Business', 'Business', 'store'], ['Investments', 'Investments', 'trend'],
-      ['Gifts', 'Gifts', 'gift'], ['Other', 'Other', 'dots'],
+      ['Salary', 'Salary', 'briefcase', 1], ['Overtime', 'Overtime', 'clock', 1], ['Bonus', 'Bonus', 'star', 1], ['SideWork', 'Side work', 'laptop', 1], ['Business', 'Business', 'store'],
+      ['Investments', 'Investments', 'trend'], ['Interest', 'Interest', 'percent'], ['RentIn', 'Rent', 'key'], ['Refund', 'Refund', 'undo', 1], ['Sold', 'Sold items', 'tag'], ['Gifts', 'Gifts', 'gift', 1], ['Other', 'Other', 'dots', 1],
     ],
   };
   /* Built-in categories first, then the person's own ones, and "Other" always last. */
   function catList(type) {
-    const k = type === 'income' ? 'income' : 'expense', all = CATS[k].map(([id, label, icon]) => ({ id, label, icon }));
-    const own = state ? state.cats.filter((c) => c.type === k).map((c) => ({ id: c.id, label: c.label, icon: c.icon, own: true })) : [];
+    const k = type === 'income' ? 'income' : 'expense';
+    const own = state ? state.cats.filter((c) => c.type === k).map((c) => ({ id: c.id, label: c.label, icon: c.icon, own: true, main: true })) : [];
+    const mine = new Set(own.map((c) => c.label.toLowerCase())), all = CATS[k].filter(([id, label]) => id === 'Other' || !mine.has(label.toLowerCase())).map(([id, label, icon, main]) => ({ id, label, icon, main: !!main })); /* the person's own one wins over a ready-made one with the same name */
     return [...all.slice(0, -1), ...own, all[all.length - 1]];
   }
   function cat(type, id) {
     if (type === 'transfer') return { id: 'Transfer', label: 'Transfer', icon: 'swap' };
-    if (type === 'loan') return { id: 'Loan', label: 'Loan', icon: 'users' };
-    if (id === 'Loss') return { id: 'Loss', label: 'Loans not paid back', icon: 'users' };
+    if (type === 'loan') return { id: 'Loan', label: 'Loan', icon: 'loan' };
+    if (id === 'Loss') return { id: 'Loss', label: 'Loans not paid back', icon: 'loan' };
+    const b = CATS[type === 'income' ? 'income' : 'expense'].find((c) => c[0] === id); if (b) return { id, label: b[1], icon: b[2] };
     return catList(type).find((c) => c.id === id) || { id, label: id || 'Other', icon: 'dots' };
   }
 
@@ -286,6 +290,8 @@ const MM = (function () {
     });
     return Object.values(m).filter((x) => x.n > 1).sort((a, b) => b.n - a.n || b.d.localeCompare(a.d)).slice(0, 6);
   }
+  /* Categories used in the last three months: always shown in the picker. */
+  function usedCats(type) { const from = addMonths(ymOf(today()), -3), s = new Set(); state.transactions.forEach((t) => { if (t.type === type && ymOf(t.date) >= from) s.add(t.category); }); return s; }
   function categoryFor(type, desc) {
     const k = desc.trim().toLowerCase(); if (!k) return null; let hit = null;
     state.transactions.forEach((t) => { if (t.type === type && t.desc.toLowerCase() === k && (!hit || t.date >= hit.date)) hit = t; });
@@ -340,11 +346,15 @@ const MM = (function () {
     const kind = {}; state.cats.forEach((c) => { const l = c.label.toLowerCase(), back = /repa(id|y)|paid ?back|return|got back/.test(l); if (c.type === 'expense') { if (back) kind[c.id] = 'repay'; else if (/\b(lend|lent|loan)/.test(l)) kind[c.id] = 'lend'; } else if (back) kind[c.id] = 'back'; else if (/borrow|\bloan/.test(l)) kind[c.id] = 'borrow'; });
     const g = {}; let nameless = 0;
     state.transactions.forEach((t) => { const k = kind[t.category]; if (!k || t.type === 'loan' || t.type === 'transfer') return; const n = t.desc.trim(); if (!n) { nameless++; return; } const x = g[n.toLowerCase()] || (g[n.toLowerCase()] = { name: n, ids: [], by: {} }); x.ids.push([t.id, k]); x.by[t.currency] = roundTo((x.by[t.currency] || 0) + LOAN[k].owe * t.amount, t.currency); });
+    /* Only "Repaid" written, or more came back than was lent: the first half happened before the app, so it is settled, not owed. */
+    Object.values(g).forEach((x) => { const ks = x.ids.map((y) => y[1]), out = ks.every((k) => k === 'lend' || k === 'back'), inn = ks.every((k) => k === 'borrow' || k === 'repay'); x.extra = {}; Object.keys(x.by).forEach((c) => { if ((out && x.by[c] < 0) || (inn && x.by[c] > 0)) { x.extra[c] = Math.abs(x.by[c]); x.by[c] = 0; x.before = out ? 'lend' : 'borrow'; } }); });
     return { groups: Object.values(g).sort((a, b) => b.ids.length - a.ids.length), nameless, cats: Object.keys(kind) };
   }
   function moveLoans(groups, cats) {
     let n = 0; const done = new Set();
-    groups.forEach((g) => { const p = person(g.name); g.ids.forEach(([id, k]) => { const i = state.transactions.findIndex((t) => t.id === id), t = state.transactions[i]; if (!t) return; state.transactions[i] = { id: t.id, type: 'loan', kind: k, person: p.id, amount: t.amount, currency: t.currency, accountId: t.accountId, loanAmt: t.amount, loanCur: t.currency, category: 'Loan', desc: '', date: t.date, note: t.note || '', created: t.created }; done.add(t.category); n++; }); });
+    groups.forEach((g) => { const p = person(g.name); g.ids.forEach(([id, k]) => { const i = state.transactions.findIndex((t) => t.id === id), t = state.transactions[i]; if (!t) return; state.transactions[i] = { id: t.id, type: 'loan', kind: k, person: p.id, amount: t.amount, currency: t.currency, accountId: t.accountId, loanAmt: t.amount, loanCur: t.currency, category: 'Loan', desc: '', date: t.date, note: t.note || '', created: t.created }; done.add(t.category); n++; });
+      const first = state.transactions.filter((t) => t.person === p.id).reduce((m, t) => (t.date < m ? t.date : m), today());
+      Object.keys(g.extra || {}).forEach((c) => state.transactions.push({ id: uid(), type: 'loan', kind: g.before, person: p.id, amount: g.extra[c], currency: c, accountId: '', loanAmt: g.extra[c], loanCur: c, category: 'Loan', desc: 'Before the app', date: first, note: '', created: 0 })); });
     const used = new Set([...state.transactions, ...state.recurring, ...state.budgets].map((x) => x.category)); state.cats = state.cats.filter((c) => !cats.includes(c.id) || !done.has(c.id) || used.has(c.id));
     return n;
   }
@@ -419,7 +429,7 @@ const MM = (function () {
     VERSION, CURRENCIES, FREQS, catList, cat, uid, load, save, onChange, replaceAll, reset, normalize, snap, unsnap,
     get s() { return state; }, get lastError() { return lastError; }, get loadNote() { return loadNote; },
     today, ymOf, addMonths, addDays, monthLabel, parseD, daysIn, clampDay, isDone, isDate,
-    decOf, rateOf, convert, pairRate, fmt, num, roundTo, parseAmt, acc, balances, netWorth, stats, spentInCategory, sentPairs, monthsPresent, trend, favourites, categoryFor,
+    decOf, rateOf, convert, pairRate, fmt, num, roundTo, parseAmt, acc, balances, netWorth, stats, spentInCategory, sentPairs, monthsPresent, trend, favourites, categoryFor, usedCats,
     LOAN, people, owedTotals, findPerson, person, mergePeople, oldLoans, moveLoans, runRecurring, resume, stepDate, upcoming, perMonth, removeAccount, removeCategory, setPin, checkPin, pinWait, exportCSV, csv, backup, markBackup,
   };
 })();

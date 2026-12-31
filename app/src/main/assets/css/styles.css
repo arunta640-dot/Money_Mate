@@ -75,22 +75,28 @@ button.row:active{background:var(--surface2)}
 .empty b{display:block;color:var(--text);font-size:var(--f3);margin-bottom:4px}
 .empty .btn{margin-top:16px}
 
-/* top card on Home: the only decorated surface in the app */
+/* top cards on Home: the only decorated surface in the app. Swipe between them; the next one shows a little */
+.cards{display:flex;gap:8px;margin:0 -16px;padding:0 16px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:0 16px;scrollbar-width:none;overscroll-behavior-x:contain}
+.cards::-webkit-scrollbar{display:none}
+.cards .hero{display:block;flex:0 0 100%;min-width:0;text-align:left;scroll-snap-align:start}
+.cards.many .hero{flex-basis:calc(100% - 24px)}
+.pager{display:flex;justify-content:center;gap:8px;margin-top:8px}
+.pager i{width:8px;height:8px;border-radius:50%;background:var(--edge);opacity:.5}
+.pager i.on{background:var(--accent);opacity:1}
 .hero{border-radius:var(--r);padding:16px;color:var(--hero-text);background:linear-gradient(160deg,var(--hero1),var(--hero2))}
-.hero .lab{font-size:var(--f1);line-height:1.334;color:var(--hero-muted)}
-.hero .big{font-size:var(--fx);line-height:1.2;font-weight:700;letter-spacing:-.02em;margin:0 0 16px;white-space:nowrap}
+.hero .lab{display:block;font-size:var(--f1);line-height:1.334;color:var(--hero-muted)}
+.hero .big{display:block;font-size:var(--fx);line-height:1.2;font-weight:700;letter-spacing:-.02em;margin:0;white-space:nowrap}
 .hero .big small,.lead small{font-size:.5em;font-weight:600;letter-spacing:0}
 .hero .big .cur,.lead .cur{margin-right:.35em}
 .hero .big .cur{color:var(--light)}
-.strip{display:flex;gap:2px;height:8px;margin-bottom:16px;border-radius:var(--r2);overflow:hidden}
-.strip i{min-width:4px}
 .fit{font-size:min(1em,calc((min(100vw,560px) - 64px)/(var(--n)*.6)))}
 .grid2{display:flex;flex-wrap:wrap;gap:16px}
 .grid2>div{flex:1 1 calc(50% - 8px)}
 .grid2 .lab{display:flex;align-items:center;gap:8px;font-size:var(--f1);line-height:1.334;color:var(--muted)}
 .grid2 b{display:block;font-size:var(--f3);line-height:1.5;font-weight:700;white-space:nowrap}
 .hero .grid2 .lab{color:var(--hero-muted)}
-.hero .grid2+.grid2{margin-top:16px;padding-top:16px;border-top:1px solid #ffffff26}
+.hero .fit{font-size:min(1em,calc((min(100vw,560px) - 88px)/(var(--n)*.6)))}
+.hero .grid2{margin-top:16px;padding-top:16px;border-top:1px solid #ffffff26}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none}
 .quick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:16px}
 .quick button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:64px;padding:8px 4px;border-radius:var(--r);background:var(--surface);border:1px solid var(--line);font-size:var(--f2);font-weight:600}
@@ -143,6 +149,7 @@ select{appearance:none;-webkit-appearance:none;padding-right:40px;text-overflow:
 select:disabled{opacity:.6}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5em),1fr));gap:16px;margin-top:16px}
 .two .field{margin-top:0}
+.two.stack{grid-template-columns:minmax(0,1fr)}
 .two.tight{gap:8px;margin-top:8px}
 .tagged{position:relative}
 .tagged input{padding-right:64px}
@@ -156,7 +163,7 @@ input.amount-input{font-size:var(--f5);font-weight:700;height:64px;min-height:2.
 .search .icon-btn{height:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
 .cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(72px,6.1em),1fr));gap:8px;font-size:var(--f1)}
 .cat{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:64px;padding:8px 0;border-radius:var(--r);border:1px solid var(--line);background:var(--surface);font-size:var(--f1);line-height:1.334;font-weight:600;color:var(--muted);min-width:0}
-.cat span{max-width:100%;padding:0 2px;overflow-wrap:anywhere;text-align:center}
+.cat span{max-width:100%;padding:0 2px;overflow-wrap:anywhere;hyphens:auto;text-align:center}
 .cat[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .switch{position:relative;width:48px;height:32px;flex:none;border-radius:var(--r);background:var(--edge);transition:background .15s}
 .switch:after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:var(--r2);background:#fff;transition:transform .15s}
