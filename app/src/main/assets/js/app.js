@@ -816,7 +816,8 @@
 
   /* ---------- light or dark, and the Android side ---------- */
   const night = window.matchMedia('(prefers-color-scheme: dark)'); let phoneDark = null;
-  const bridge = (fn, v) => { try { if (window.AndroidBridge && AndroidBridge[fn]) return AndroidBridge[fn](v); } catch (e) { /* older app shell */ } };
+  /* Android refuses a call with even one extra (empty) value, so pass on exactly what was given. */
+  const bridge = (fn, ...v) => { try { if (window.AndroidBridge && AndroidBridge[fn]) return AndroidBridge[fn](...v); } catch (e) { /* older app shell */ } };
   function applyTheme() {
     const t = S().settings.theme; if (phoneDark === null) { let d; try { d = window.AndroidBridge && AndroidBridge.isDark ? AndroidBridge.isDark() : undefined; } catch (e) { d = undefined; } if (typeof d === 'boolean') phoneDark = d; }
     const dark = t === 'dark' || (t === 'auto' && (phoneDark === null ? night.matches : phoneDark)); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; bridge('setTheme', dark); $('meta[name=theme-color]').content = dark ? '#0a1416' : '#f1f5f4';
