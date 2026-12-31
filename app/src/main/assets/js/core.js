@@ -1,7 +1,7 @@
 'use strict';
 /* MoneyMate core: data store, money/FX helpers, migration, recurring engine, export. No UI here. */
 const MM = (function () {
-  const KEY = 'moneymate.v2', OLD_KEY = 'moneymate.v1', PREV_KEY = 'moneymate.v2.prev', PREV_DAY = 'moneymate.v2.prevDay', BAD_KEY = 'moneymate.v2.damaged', VERSION = '3.3.1';
+  const KEY = 'moneymate.v2', OLD_KEY = 'moneymate.v1', PREV_KEY = 'moneymate.v2.prev', PREV_DAY = 'moneymate.v2.prevDay', BAD_KEY = 'moneymate.v2.damaged', VERSION = '3.4.0';
 
   /* usd = units of currency per 1 USD. Defaults are approximate and editable in Settings. */
   const CURRENCIES = {

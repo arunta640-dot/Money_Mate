@@ -15,7 +15,10 @@
     plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>',
     target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".9"/>',
     chart: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
-    gear: '<path d="M4 8h8M20 8h-.5M4 16h.5M12 16h8"/><circle cx="15.5" cy="8" r="3"/><circle cx="8.5" cy="16" r="3"/>',
+    gear: '<path d="M10.2 5.3L10.5 2.8L13.5 2.8L13.8 5.3L15.5 6L17.5 4.5L19.5 6.5L18 8.6L18.7 10.2L21.2 10.5L21.2 13.5L18.7 13.8L18 15.4L19.5 17.5L17.5 19.5L15.5 18L13.8 18.7L13.5 21.2L10.5 21.2L10.2 18.7L8.6 18L6.5 19.5L4.5 17.5L6 15.4L5.3 13.8L2.8 13.5L2.8 10.5L5.3 10.2L6 8.6L4.5 6.5L6.5 4.5L8.5 6z"/><circle cx="12" cy="12" r="2.8"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
+    rate: '<path d="M4 11a8 8 0 0 1 14-4l2 2M20 4.5V9h-4.5M20 13a8 8 0 0 1-14 4l-2-2M4 19.5V15h4.5"/><circle cx="12" cy="12" r="2"/>',
+    data: '<ellipse cx="12" cy="6" rx="7" ry="2.5"/><path d="M5 6v12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>',
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     eyeoff: '<path d="M3 3l18 18M10.6 5.1A9.8 9.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.3 6.4A17 17 0 0 0 2 12s3.6 7 10 7a9.6 9.6 0 0 0 4-.9M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
     x: '<path d="M6 6l12 12M18 6L6 18"/>', back: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>',
@@ -360,27 +363,45 @@
 
   /* =================== SETTINGS =================== */
   const sw = (on, act, label) => `<button class="switch" role="switch" aria-checked="${!!on}" aria-label="${label}" data-act="${act}"></button>`;
-  const setRow = (title, sub, right) => `<div class="row"><span class="grow"><span class="t1">${title}</span><span class="t2 wrap">${sub}</span></span>${right}</div>`;
+  const setRow = (icon, title, sub, right) => `<div class="row">${tile(icon)}<span class="grow"><span class="t1">${title}</span><span class="t2 wrap">${sub}</span></span>${right}</div>`;
   const rateText = (r) => String(Number(r.toPrecision(6)));
+  /* The menu: one row for each part, and each part has its own page. */
   function viewSettings() {
-    const s = S(), set = s.settings, used = usedCurrencies().filter((c) => c !== set.base), others = Object.keys(MM.CURRENCIES).filter((c) => c !== set.base && !used.includes(c));
-    const fx = (c) => `<div class="rate"><span>1 ${set.base} =</span><input data-rate="${c}" inputmode="decimal" class="num" value="${rateText(MM.pairRate(c, set.base))}" aria-label="How many ${c} for 1 ${set.base}"><span>${c}</span></div>`;
-    return topbar('Settings', true) + `<div class="card"><div class="field"><label for="setName">Your name</label><input id="setName" maxlength="30" value="${esc(set.name)}" placeholder="Shown on the Home page"></div>
-      <div class="field"><label for="setBase">Main currency</label><select id="setBase">${curOptions(set.base)}</select><span class="hint">Totals and charts use this.</span></div></div>
-    <h2 class="sec">Exchange rates</h2><div class="card">${used.map(fx).join('') || '<p class="s2 muted">Add an account in another currency to set its rate.</p>'}${others.length ? `<details><summary>Other currencies</summary>${others.map(fx).join('')}</details>` : ''}<p class="hint" ${others.length ? 'style="margin-top:0"' : ''}>${set.ratesAt ? `Last changed ${shortDate(set.ratesAt)}. ` : ''}You set these yourself. MoneyMate never goes online.</p></div>
-    <h2 class="sec">Accounts<button class="link" data-act="newAccount">Add</button></h2><div class="list">${s.accounts.map((a) => `<button class="row" data-act="editAccount" data-id="${a.id}">${tile(accIcon(a.type))}<span class="grow"><span class="t1">${esc(a.name)}</span><span class="t2">${typeName(a.type)} · ${a.currency}</span></span>${ic('next', 'sm')}</button>`).join('') || empty('No accounts yet', 'Add the place where your money is kept.')}</div>
-    <h2 class="sec">Your own categories<button class="link" data-act="newCat">Add</button></h2><div class="list">${s.cats.map((c) => `<button class="row" data-act="editCat" data-id="${c.id}">${tile(c.icon)}<span class="grow"><span class="t1">${esc(c.label)}</span><span class="t2">${c.type === 'income' ? 'Income' : 'Expense'}</span></span>${ic('next', 'sm')}</button>`).join('') || empty('None yet', 'Add one if the ready-made categories don\'t fit.')}</div>
-    <h2 class="sec">Look</h2>${seg([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], set.theme, 'theme', 'Light or dark')}
-    <h2 class="sec">Privacy</h2><div class="list">${setRow('PIN lock', 'Ask for a 4-digit PIN when the app opens.', sw(set.lock, 'toggleLock', 'PIN lock'))}${set.lock ? `<button class="row" data-act="changePin"><span class="grow t1">Change PIN</span>${ic('next', 'sm')}</button>` : ''}${fingerState() !== 'no' ? setRow('Fingerprint unlock', 'Open with your finger or your phone\'s lock code. Your MoneyMate PIN works too.', sw(set.lock && set.lock.finger, 'toggleFinger', 'Fingerprint unlock')) : ''}${setRow('Hide amounts', 'Show dots in place of money.', sw(set.hide, 'toggleHide', 'Hide amounts'))}${setRow('Protect screen', 'No screenshots, and nothing shows in recent apps.', sw(set.secure, 'toggleSecure', 'Protect screen'))}</div>
-    <h2 class="sec">Your data</h2><div class="card"><p class="s2 muted">Everything is kept on this phone only. Last backup: <b>${set.lastBackup ? dayLabel(set.lastBackup) : 'never'}</b>.</p>
-      <div class="btns gap"><button class="btn second" data-act="backupNow">${ic('download')}Back up</button><label class="btn second" style="cursor:pointer">${ic('upload')}Restore<input type="file" class="restore" accept=".json,application/json" hidden></label></div>
-      <button class="btn second full-w s2" style="margin-top:8px" data-act="exportCsv">Save as a spreadsheet (CSV)</button><button class="btn danger full-w s2" style="margin-top:8px" data-act="eraseAll">Erase everything</button></div>
-    <p class="s1 muted" style="text-align:center;margin-top:24px">MoneyMate ${MM.VERSION} · No internet, no ads, no tracking</p>`;
+    const s = S(), set = s.settings, b = set.base, used = usedCurrencies().filter((c) => c !== b);
+    const item = ([id, icon, title, sub]) => `<button class="row" data-act="nav" data-id="${id}">${tile(icon)}<span class="grow"><span class="t1">${title}</span><span class="t2">${sub}</span></span>${ic('next', 'sm')}</button>`;
+    const group = (...rows) => `<div class="list group">${rows.map(item).join('')}</div>`;
+    return topbar('Settings', true) + group(['setMe', 'user', 'You', `${esc(set.name) || 'Add your name'} · ${b}`])
+      + group(['setAcc', 'bank', 'Accounts', s.accounts.length ? plural(s.accounts.length, 'account') : 'None yet'],
+        ['setFx', 'rate', 'Exchange rates', used.length ? `1 ${b} = ${rateText(MM.pairRate(used[0], b))} ${used[0]}${used.length > 1 ? `, and ${used.length - 1} more` : ''}` : `You only use ${b}`],
+        ['setCats', 'grid', 'Your own categories', s.cats.length ? plural(s.cats.length, 'category', 'categories') : 'None yet'])
+      + group(['setLook', 'moon', 'Look', { auto: 'Same as your phone', light: 'Light', dark: 'Dark' }[set.theme] || 'Same as your phone'],
+        ['setLock', 'shield', 'Privacy', set.lock ? (fingerOn() ? 'PIN and fingerprint are on' : 'PIN lock is on') : 'PIN lock is off'],
+        ['setData', 'data', 'Your data', `Last backup: ${set.lastBackup ? dayLabel(set.lastBackup) : 'never'}`])
+      + `<p class="s1 muted" style="text-align:center;margin-top:24px">MoneyMate ${MM.VERSION} · No internet, no ads, no tracking</p>`;
   }
+  const viewSetMe = () => { const set = S().settings; return topbar('You', true) + `<div class="card"><div class="field"><label for="setName">Your name</label><input id="setName" maxlength="30" value="${esc(set.name)}" placeholder="Shown on the Home page"></div>
+      <div class="field"><label for="setBase">Main currency</label><select id="setBase">${curOptions(set.base)}</select><span class="hint">Totals and charts use this.</span></div></div>`; };
+  function viewSetFx() {
+    const set = S().settings, used = usedCurrencies().filter((c) => c !== set.base), others = Object.keys(MM.CURRENCIES).filter((c) => c !== set.base && !used.includes(c));
+    const fx = (c) => `<div class="rate"><span>1 ${set.base} =</span><input data-rate="${c}" inputmode="decimal" class="num" value="${rateText(MM.pairRate(c, set.base))}" aria-label="How many ${c} for 1 ${set.base}"><span>${c}</span></div>`;
+    return topbar('Exchange rates', true) + `<div class="card">${used.map(fx).join('') || '<p class="s2 muted">Add an account in another currency to set its rate.</p>'}${others.length ? `<details><summary>Other currencies</summary>${others.map(fx).join('')}</details>` : ''}<p class="hint" ${others.length ? 'style="margin-top:0"' : ''}>${set.ratesAt ? `Last changed ${shortDate(set.ratesAt)}. ` : ''}You set these yourself. MoneyMate never goes online.</p></div>`;
+  }
+  const addBtn = (act, label) => `<button class="btn second full-w" style="margin-top:16px" data-act="${act}">${ic('plus')}${label}</button>`;
+  const viewSetAcc = () => topbar('Accounts', true) + `<div class="list">${S().accounts.map((a) => `<button class="row" data-act="editAccount" data-id="${a.id}">${tile(accIcon(a.type))}<span class="grow"><span class="t1">${esc(a.name)}</span><span class="t2">${typeName(a.type)} · ${a.currency}</span></span>${ic('next', 'sm')}</button>`).join('') || empty('No accounts yet', 'Add the place where your money is kept.')}</div>${addBtn('newAccount', 'Add account')}`;
+  const viewSetCats = () => topbar('Your own categories', true) + `<div class="list">${S().cats.map((c) => `<button class="row" data-act="editCat" data-id="${c.id}">${tile(c.icon)}<span class="grow"><span class="t1">${esc(c.label)}</span><span class="t2">${c.type === 'income' ? 'Income' : 'Expense'}</span></span>${ic('next', 'sm')}</button>`).join('') || empty('None yet', 'Add one if the ready-made categories don\'t fit.')}</div>${addBtn('newCat', 'Add category')}`;
+  const viewSetLook = () => topbar('Look', true) + seg([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], S().settings.theme, 'theme', 'Light or dark') + '<p class="hint">Auto follows your phone.</p>';
+  function viewSetLock() {
+    const set = S().settings;
+    return topbar('Privacy', true) + `<div class="list">${setRow('lock', 'PIN lock', 'Asks for 4 digits at the start.', sw(set.lock, 'toggleLock', 'PIN lock'))}${set.lock ? `<button class="row" data-act="changePin">${tile('key')}<span class="grow t1">Change PIN</span>${ic('next', 'sm')}</button>` : ''}${fingerState() !== 'no' ? setRow('finger', 'Fingerprint unlock', 'Or use your phone\'s lock code.', sw(set.lock && set.lock.finger, 'toggleFinger', 'Fingerprint unlock')) : ''}${setRow('eyeoff', 'Hide amounts', 'Show dots in place of money.', sw(set.hide, 'toggleHide', 'Hide amounts'))}${setRow('phone', 'Protect screen', 'No screenshots, and nothing shows in recent apps.', sw(set.secure, 'toggleSecure', 'Protect screen'))}</div>`;
+  }
+  const viewSetData = () => { const set = S().settings; return topbar('Your data', true) + `<div class="card"><p class="s2 muted">Everything is kept on this phone only. Last backup: <b>${set.lastBackup ? dayLabel(set.lastBackup) : 'never'}</b>.</p>
+      <div class="btns gap"><button class="btn second" data-act="backupNow">${ic('download')}Back up</button><label class="btn second" style="cursor:pointer">${ic('upload')}Restore<input type="file" class="restore" accept=".json,application/json" hidden></label></div>
+      <button class="btn second full-w s2" style="margin-top:8px" data-act="exportCsv">${ic('grid')}Save as a spreadsheet (CSV)</button><button class="btn danger full-w s2" style="margin-top:8px" data-act="eraseAll">${ic('trash')}Erase everything</button></div>`; };
 
   /* =================== RENDER =================== */
-  const VIEWS = { home: viewHome, activity: viewActivity, plan: viewPlan, insights: viewInsights, settings: viewSettings, account: viewAccount, people: viewPeople, person: viewPerson };
-  const SUB = ['settings', 'account', 'people', 'person'];
+  const VIEWS = { home: viewHome, activity: viewActivity, plan: viewPlan, insights: viewInsights, settings: viewSettings, account: viewAccount, people: viewPeople, person: viewPerson,
+    setMe: viewSetMe, setAcc: viewSetAcc, setFx: viewSetFx, setCats: viewSetCats, setLook: viewSetLook, setLock: viewSetLock, setData: viewSetData };
+  const SUB = ['settings', 'account', 'people', 'person', 'setMe', 'setAcc', 'setFx', 'setCats', 'setLook', 'setLock', 'setData'];
   function render() {
     if (!S().settings.onboarded) { showOnboarding(); return; }
     document.body.classList.remove('onb');

@@ -55,6 +55,7 @@ h2.sec{display:flex;align-items:center;justify-content:space-between;gap:16px;mi
 /* list rows: one height, icon left, words left, numbers right */
 .row{display:flex;align-items:center;gap:16px;width:100%;min-height:64px;padding:8px 16px;text-align:left;border-top:1px solid var(--line)}
 .list>:first-child{border-top:0}
+.list.group+.list.group{margin-top:16px}
 button.row:active{background:var(--surface2)}
 .tile{width:40px;height:40px;border-radius:var(--r);background:var(--surface2);display:grid;place-items:center;color:var(--accent);flex:none}
 /* names and details may take two lines, so nothing is cut when the phone uses large text */
