@@ -1,10 +1,11 @@
-# MoneyMate 3.0
+# MoneyMate 3.1
 
 A private, offline money manager for Android, built for people who earn in one currency and save or send money in another (for example BHD and INR).
 
 ## What it does
 - **Accounts** in any currency, with one total balance in your main currency. Each account has its own page with history, and "Correct balance" when the real amount is different
 - **Income, expenses and transfers.** Transfers between currencies keep the amount that really arrived and the fee, so you see your real rate
+- **Lend and borrow:** type a name and an amount, and see who owes what. Part payments, payment in another currency, return dates, and "Not coming back". Loans never count as spending or income
 - **Repeating items** every week, month, 3 months, 6 months or year, with pause and start again
 - **Coming up:** what is due in the next 30 days and what you'll have after it
 - **Budgets** with a clear state (OK, Almost full, Over) and how much you can spend a day

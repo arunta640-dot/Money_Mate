@@ -10,13 +10,13 @@ const Charts = (function () {
     const W = width(), H = 176, padB = 24, padT = 24, innerH = H - padB - padT, slot = W / months.length;
     const max = Math.max(1, ...months.map((m) => Math.max(m.inc, m.exp))), bw = Math.min(16, slot / 2 - 3);
     const bar = (x, v, color) => {
-      const h = v <= 0 ? 0 : Math.max(2, (v / max) * innerH), y = padT + innerH - h, r = Math.min(4, h, bw / 2);
+      const h = v <= 0 ? 0 : Math.max(2, (v / max) * innerH), y = padT + innerH - h, r = Math.min(6, h, bw / 2);
       return h ? `<path d="M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + bw - r}Q${x + bw},${y} ${x + bw},${y + r}V${y + h}Z" fill="${color}"/>` : '';
     };
     const cols = months.map((m, i) => {
       const cx = slot * i + slot / 2, sel = m.ym === selected;
       return `<g data-act="pickMonth" data-id="${m.ym}" class="${sel ? 'sel' : ''}" role="button" tabindex="0" aria-label="${m.full}${hidden ? '' : `: in ${Math.round(m.inc)}, out ${Math.round(m.exp)}`}">
-        <rect x="${cx - slot / 2}" y="${padT - 8}" width="${slot}" height="${H - padT + 8}" fill="${sel ? 'var(--surface2)' : 'transparent'}" rx="8"/>
+        <rect x="${cx - slot / 2}" y="${padT - 8}" width="${slot}" height="${H - padT + 8}" fill="${sel ? 'var(--surface2)' : 'transparent'}" rx="6"/>
         ${bar(cx - bw - 1, m.inc, 'var(--in)')}${bar(cx + 1, m.exp, 'var(--out)')}
         <text x="${cx}" y="${H - 8}" text-anchor="middle">${m.label}</text></g>`;
     }).join('');

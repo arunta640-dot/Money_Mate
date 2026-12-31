@@ -1,7 +1,7 @@
 'use strict';
 /* MoneyMate core: data store, money/FX helpers, migration, recurring engine, export. No UI here. */
 const MM = (function () {
-  const KEY = 'moneymate.v2', OLD_KEY = 'moneymate.v1', PREV_KEY = 'moneymate.v2.prev', PREV_DAY = 'moneymate.v2.prevDay', BAD_KEY = 'moneymate.v2.damaged', VERSION = '3.0.0';
+  const KEY = 'moneymate.v2', OLD_KEY = 'moneymate.v1', PREV_KEY = 'moneymate.v2.prev', PREV_DAY = 'moneymate.v2.prevDay', BAD_KEY = 'moneymate.v2.damaged', VERSION = '3.1.0';
 
   /* usd = units of currency per 1 USD. Defaults are approximate and editable in Settings. */
   const CURRENCIES = {
@@ -39,6 +39,8 @@ const MM = (function () {
   }
   function cat(type, id) {
     if (type === 'transfer') return { id: 'Transfer', label: 'Transfer', icon: 'swap' };
+    if (type === 'loan') return { id: 'Loan', label: 'Loan', icon: 'users' };
+    if (id === 'Loss') return { id: 'Loss', label: 'Loans not paid back', icon: 'users' };
     return catList(type).find((c) => c.id === id) || { id, label: id || 'Other', icon: 'dots' };
   }
 
@@ -52,7 +54,7 @@ const MM = (function () {
     return {
       v: 2,
       settings: { base: 'BHD', theme: 'auto', hide: false, secure: false, lock: null, name: '', onboarded: false, lastBackup: null, ratesAt: null, rates: defaultRates() },
-      accounts: [], transactions: [], budgets: [], goals: [], recurring: [], cats: [],
+      accounts: [], transactions: [], budgets: [], goals: [], recurring: [], cats: [], people: [],
     };
   }
 
@@ -97,6 +99,7 @@ const MM = (function () {
   let lastError = null, loadNote = null;
   /* Returns false when the phone refused to store the data, so the screen never says "saved" by mistake. */
   function save(quiet) {
+    if (state.people.length) { const used = new Set(state.transactions.map((t) => t.person)); state.people = state.people.filter((p) => used.has(p.id)); } /* a person with no loans left goes away */
     try { localStorage.setItem(KEY, JSON.stringify(state)); lastError = null; }
     catch (e) {
       try { localStorage.removeItem(PREV_KEY); localStorage.removeItem(PREV_DAY); localStorage.setItem(KEY, JSON.stringify(state)); lastError = null; } /* free the safety copy, try once more */
@@ -118,6 +121,10 @@ const MM = (function () {
   const FREQS = { week: 'Every week', month: 'Every month', quarter: 'Every 3 months', half: 'Every 6 months', year: 'Every year' };
   const STEP = { month: 1, quarter: 3, half: 6, year: 12 };
 
+  /* Loans. acct = effect on the account, owe = effect on what the person owes you (minus = you owe them).
+     lost and letoff move no money: only then does a loan become a real expense or income. */
+  const LOAN = { lend: { acct: -1, owe: 1, word: 'Lent' }, borrow: { acct: 1, owe: -1, word: 'Borrowed' }, back: { acct: 1, owe: -1, word: 'Paid you back' }, repay: { acct: -1, owe: 1, word: 'You paid back' }, lost: { acct: 0, owe: -1, word: 'Not paid back' }, letoff: { acct: 0, owe: 1, word: 'No need to pay' } };
+
   /* Checks every record, so one damaged line can never stop the app from opening. */
   function normalize(o) {
     if (!o || typeof o !== 'object') return null;
@@ -126,14 +133,17 @@ const MM = (function () {
       const S = s.settings;
       if (CURRENCIES[os.base]) S.base = os.base;
       if (['auto', 'dark', 'light'].includes(os.theme)) S.theme = os.theme;
-      S.hide = !!os.hide; S.secure = !!os.secure; S.onboarded = !!os.onboarded; S.name = str(os.name, 30);
+      S.noMove = !!os.noMove; S.hide = !!os.hide; S.secure = !!os.secure; S.onboarded = !!os.onboarded; S.name = str(os.name, 30);
       S.lastBackup = isDate(os.lastBackup) ? os.lastBackup : null; S.ratesAt = isDate(os.ratesAt) ? os.ratesAt : null;
       if (os.lock && typeof os.lock.salt === 'string' && typeof os.lock.hash === 'string') S.lock = { salt: os.lock.salt, hash: os.lock.hash, fails: Math.max(0, num(os.lock.fails)), until: Math.max(0, num(os.lock.until)) };
       for (const c in (os.rates || {})) if (isCur(c) && num(os.rates[c]) > 0) S.rates[c] = num(os.rates[c]);
       s.cats = list('cats').filter((c) => c.id && c.label).map((c) => ({ id: sid(c.id), type: c.type === 'income' ? 'income' : 'expense', label: str(c.label, 20), icon: sid(c.icon) || 'dots' }));
       s.accounts = list('accounts').filter((a) => a.id && isCur(a.currency)).map((a) => ({ id: sid(a.id), name: str(a.name, 30) || 'Account', type: sid(a.type) || 'bank', currency: a.currency, opening: num(a.opening) }));
       const cur = {}; s.accounts.forEach((a) => { cur[a.id] = a.currency; });
-      s.transactions = list('transactions').filter((t) => t.id && cur[sid(t.accountId)] && num(t.amount) > 0 && isDate(t.date)).map((t) => {
+      s.people = list('people').filter((p) => p.id && String(p.name || '').trim()).map((p) => ({ id: sid(p.id), name: str(p.name, 30).trim(), due: isDate(p.due) ? p.due : null }));
+      const known = new Set(s.people.map((p) => p.id));
+      s.transactions = list('transactions').filter((t) => t.id && num(t.amount) > 0 && isDate(t.date) && (t.type === 'loan' ? known.has(sid(t.person)) && LOAN[t.kind] && isCur(t.currency) : cur[sid(t.accountId)])).map((t) => {
+        if (t.type === 'loan') { const a = sid(t.accountId); return { id: sid(t.id), type: 'loan', kind: t.kind, person: sid(t.person), amount: num(t.amount), currency: t.currency, accountId: cur[a] ? a : '', loanAmt: num(t.loanAmt) > 0 ? num(t.loanAmt) : num(t.amount), loanCur: isCur(t.loanCur) ? t.loanCur : t.currency, category: 'Loan', desc: str(t.desc, 60), date: t.date, note: str(t.note, 200), created: num(t.created) }; }
         const type = ['income', 'transfer'].includes(t.type) ? t.type : 'expense', acct = sid(t.accountId);
         const r = { id: sid(t.id), type, amount: num(t.amount), currency: isCur(t.currency) ? t.currency : cur[acct], accountId: acct, category: type === 'transfer' ? 'Transfer' : str(t.category, 60) || 'Other', desc: str(t.desc, 60), date: t.date, note: str(t.note, 200), created: num(t.created) };
         if (type === 'transfer') { r.toAccountId = sid(t.toAccountId); r.toAmount = num(t.toAmount, r.amount); if (num(t.fee) > 0) r.fee = num(t.fee); }
@@ -210,6 +220,7 @@ const MM = (function () {
     at = at || today(); const b = {}; state.accounts.forEach((a) => (b[a.id] = num(a.opening)));
     state.transactions.forEach((t) => {
       if (!isDone(t, at)) return;
+      if (t.type === 'loan') { if (t.accountId in b) b[t.accountId] += LOAN[t.kind].acct * t.amount; return; }
       if (t.accountId in b) b[t.accountId] += t.type === 'income' ? t.amount : -(t.amount + num(t.fee));
       if (t.type === 'transfer' && t.toAccountId in b) b[t.toAccountId] += num(t.toAmount, t.amount);
     });
@@ -229,6 +240,7 @@ const MM = (function () {
       if (!t.date.startsWith(prefix) || t.date > end) return;
       if (t.type === 'transfer') { if (t.fee > 0) add('Fees', convert(t.fee, t.currency, base)); return; }
       const v = convert(t.amount, t.currency, base);
+      if (t.type === 'loan') { if (t.kind === 'lost') add('Loss', v); else if (t.kind === 'letoff') inc += v; return; }
       if (t.type === 'income') inc += v; else { add(t.category, v); if (!t.recurringId) big.push({ t, v }); }
     });
     big.sort((a, b) => b.v - a.v);
@@ -305,11 +317,37 @@ const MM = (function () {
       const a = acc(r.accountId); if (!r.active || !a) return;
       for (let d = r.next, i = 0; d <= to && i < 60; d = stepDate(d, r.freq, r.day), i++) if (d > now) out.push({ date: d, type: r.type, amount: r.amount, currency: a.currency, accountId: a.id, category: r.category, desc: r.desc, recId: r.id });
     });
-    state.transactions.forEach((t) => { if (t.date > now && t.date <= to && t.type !== 'transfer') out.push({ date: t.date, type: t.type, amount: t.amount, currency: t.currency, accountId: t.accountId, category: t.category, desc: t.desc, txId: t.id }); });
+    state.transactions.forEach((t) => { if (t.date > now && t.date <= to && t.type !== 'transfer' && t.type !== 'loan') out.push({ date: t.date, type: t.type, amount: t.amount, currency: t.currency, accountId: t.accountId, category: t.category, desc: t.desc, txId: t.id }); });
+    people().forEach((x) => { if (x.p.due && x.p.due >= now && x.p.due <= to) x.open.forEach((c) => out.push({ date: x.p.due, type: x.by[c] > 0 ? 'income' : 'expense', amount: Math.abs(x.by[c]), currency: c, desc: x.p.name, personId: x.p.id })); });
     return out.sort((x, y) => x.date.localeCompare(y.date));
   }
   /* Average cost per month of an item, for the "fixed costs" total. */
   const perMonth = (r) => (r.freq === 'week' ? (r.amount * 52) / 12 : r.amount / (STEP[r.freq] || 1));
+
+  /* What each person owes, per currency. Plus = they owe you, minus = you owe them. skip = leave one entry out (while editing it). */
+  function people(skip) {
+    const now = today(), m = {}; state.people.forEach((p) => { m[p.id] = { p, by: {}, last: '' }; });
+    state.transactions.forEach((t) => { const x = t.type === 'loan' && t.id !== skip && m[t.person]; if (!x) return; x.by[t.loanCur] = roundTo((x.by[t.loanCur] || 0) + LOAN[t.kind].owe * t.loanAmt, t.loanCur); if (t.date > x.last) x.last = t.date; });
+    return Object.values(m).map((x) => { x.open = Object.keys(x.by).filter((c) => x.by[c] !== 0); x.net = x.open.reduce((s, c) => s + convert(x.by[c], c, state.settings.base), 0); x.late = !!(x.open.length && x.p.due && x.p.due < now); return x; })
+      .sort((a, b) => (b.open.length > 0) - (a.open.length > 0) || b.late - a.late || Math.abs(b.net) - Math.abs(a.net) || b.last.localeCompare(a.last));
+  }
+  function owedTotals() { let mine = 0, theirs = 0; const b = state.settings.base; people().forEach((x) => x.open.forEach((c) => { const v = convert(x.by[c], c, b); if (v > 0) mine += v; else theirs -= v; })); return { mine, theirs }; }
+  const findPerson = (name) => { const k = name.trim().toLowerCase(); return state.people.find((p) => p.name.toLowerCase() === k); };
+  function person(name) { let p = findPerson(name); if (!p) { p = { id: 'p' + uid(), name: name.trim().slice(0, 30), due: null }; state.people.push(p); } return p; }
+  function mergePeople(from, into) { state.transactions.forEach((t) => { if (t.person === from) t.person = into; }); state.people = state.people.filter((p) => p.id !== from); }
+  /* Older entries kept as expense or income under the person's own "Lend" or "Repaid" category. The note is the name. */
+  function oldLoans() {
+    const kind = {}; state.cats.forEach((c) => { const l = c.label.toLowerCase(), back = /repa(id|y)|paid ?back|return|got back/.test(l); if (c.type === 'expense') { if (back) kind[c.id] = 'repay'; else if (/\b(lend|lent|loan)/.test(l)) kind[c.id] = 'lend'; } else if (back) kind[c.id] = 'back'; else if (/borrow|\bloan/.test(l)) kind[c.id] = 'borrow'; });
+    const g = {}; let nameless = 0;
+    state.transactions.forEach((t) => { const k = kind[t.category]; if (!k || t.type === 'loan' || t.type === 'transfer') return; const n = t.desc.trim(); if (!n) { nameless++; return; } const x = g[n.toLowerCase()] || (g[n.toLowerCase()] = { name: n, ids: [], by: {} }); x.ids.push([t.id, k]); x.by[t.currency] = roundTo((x.by[t.currency] || 0) + LOAN[k].owe * t.amount, t.currency); });
+    return { groups: Object.values(g).sort((a, b) => b.ids.length - a.ids.length), nameless, cats: Object.keys(kind) };
+  }
+  function moveLoans(groups, cats) {
+    let n = 0; const done = new Set();
+    groups.forEach((g) => { const p = person(g.name); g.ids.forEach(([id, k]) => { const i = state.transactions.findIndex((t) => t.id === id), t = state.transactions[i]; if (!t) return; state.transactions[i] = { id: t.id, type: 'loan', kind: k, person: p.id, amount: t.amount, currency: t.currency, accountId: t.accountId, loanAmt: t.amount, loanCur: t.currency, category: 'Loan', desc: '', date: t.date, note: t.note || '', created: t.created }; done.add(t.category); n++; }); });
+    const used = new Set([...state.transactions, ...state.recurring, ...state.budgets].map((x) => x.category)); state.cats = state.cats.filter((c) => !cats.includes(c.id) || !done.has(c.id) || used.has(c.id));
+    return n;
+  }
 
   /* Deleting an account must not change the balance of the others: money already moved is folded into their starting balance. */
   function removeAccount(id) {
@@ -321,6 +359,7 @@ const MM = (function () {
       if (t.accountId === id && to && to.id !== id) to.opening = roundTo(num(to.opening) + num(t.toAmount, t.amount), to.currency);
     });
     state.accounts = state.accounts.filter((a) => a.id !== id);
+    state.transactions.forEach((t) => { if (t.type === 'loan' && t.accountId === id) t.accountId = ''; }); /* people still owe the money */
     state.transactions = state.transactions.filter((t) => t.accountId !== id && t.toAccountId !== id);
     state.recurring = state.recurring.filter((r) => r.accountId !== id);
   }
@@ -361,6 +400,7 @@ const MM = (function () {
     const head = ['Date', 'Type', 'Account', 'Category', 'Description', 'Amount', 'Currency', 'To account', 'Amount received', 'Fee', 'Note'];
     const rows = [...state.transactions].sort((a, b) => a.date.localeCompare(b.date)).map((t) => {
       const a = acc(t.accountId), b = t.toAccountId ? acc(t.toAccountId) : null;
+      if (t.type === 'loan') { const p = state.people.find((x) => x.id === t.person); return [t.date, LOAN[t.kind].word, a ? a.name : '', 'Loan', (p ? p.name : '') + (t.desc ? ', ' + t.desc : ''), t.amount, t.currency, '', '', '', t.loanCur === t.currency ? t.note || '' : 'Covers ' + t.loanAmt + ' ' + t.loanCur]; }
       return [t.date, t.type, a ? a.name : '', t.type === 'transfer' ? '' : cat(t.type, t.category).label, t.desc || '', t.amount, t.currency, b ? b.name : '', t.type === 'transfer' ? num(t.toAmount, t.amount) : '', t.fee || '', t.note || ''];
     });
     return '﻿' + [head, ...rows].map((r) => r.map((v) => { v = String(v == null ? '' : v); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }).join(',')).join('\r\n');
@@ -380,6 +420,6 @@ const MM = (function () {
     get s() { return state; }, get lastError() { return lastError; }, get loadNote() { return loadNote; },
     today, ymOf, addMonths, addDays, monthLabel, parseD, daysIn, clampDay, isDone, isDate,
     decOf, rateOf, convert, pairRate, fmt, num, roundTo, parseAmt, acc, balances, netWorth, stats, spentInCategory, sentPairs, monthsPresent, trend, favourites, categoryFor,
-    runRecurring, resume, stepDate, upcoming, perMonth, removeAccount, removeCategory, setPin, checkPin, pinWait, exportCSV, csv, backup, markBackup,
+    LOAN, people, owedTotals, findPerson, person, mergePeople, oldLoans, moveLoans, runRecurring, resume, stepDate, upcoming, perMonth, removeAccount, removeCategory, setPin, checkPin, pinWait, exportCSV, csv, backup, markBackup,
   };
 })();
