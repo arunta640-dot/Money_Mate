@@ -24,7 +24,7 @@
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{background:var(--bg)}
-body{margin:0;background:var(--bg);color:var(--text);font:var(--f3)/1.5 Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;overscroll-behavior:none}
+body{margin:0;background:var(--bg);color:var(--text);font:var(--f3)/1.5 "MM Inter",Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;overscroll-behavior:none}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;padding:0}
 h1,h2,h3,p{margin:0}
@@ -59,8 +59,8 @@ button.row:active{background:var(--surface2)}
 /* names and details may take two lines, so nothing is cut when the phone uses large text */
 .t1,.t2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:break-word}
 .t1{font-weight:600;line-height:1.5}
-.t2{font-size:var(--f1);line-height:1.334;color:var(--muted);-webkit-line-clamp:4}
-.t2.wrap{-webkit-line-clamp:4}
+.t2{font-size:var(--f1);line-height:1.334;color:var(--muted);-webkit-line-clamp:6}
+.t2.wrap{-webkit-line-clamp:6}
 /* if a long word and the amount don't fit side by side, the amount moves to the next line */
 .row,.line:not(.low){flex-wrap:wrap}
 .row>.grow,.line>.grow{min-width:min-content}
@@ -164,6 +164,7 @@ input.amount-input{font-size:var(--f5);font-weight:700;height:64px;min-height:2.
 .rate span{white-space:nowrap}.rate span:last-child{width:3em}
 .rate input{flex:1;min-width:0;text-align:right;color:var(--text)}
 .chips.in{margin-top:8px}
+.chips.fill .chip{flex:1 0 auto;padding:0 8px}
 .tick{appearance:none;-webkit-appearance:none;width:24px;height:24px;min-height:24px;margin:0;padding:0;flex:none;border:2px solid var(--edge);border-radius:var(--r2);background:var(--surface);cursor:pointer}
 .tick:checked{border-color:var(--accent);background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/20px no-repeat}
 :root[data-theme="dark"] .tick:checked{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23052a22' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E")}
