@@ -17,7 +17,7 @@ A private, offline money manager for Android, built for people who earn in one c
 - Light, dark or automatic. No internet permission.
 
 ## Moving from an older version
-Data from versions 1 and 2 is read automatically when this version is installed over the old one. If Android says the app can't be installed over the old one, make a backup in the old app first (Settings > Back up), then uninstall, install this one and choose "I have a backup file".
+Data from versions 1 and 2 is read automatically when this version is installed over the old one. If Android says the app can't be installed over the old one, make a backup in the old app first (Settings > Your data > Back up), then uninstall, install this one and choose "I have a backup file".
 
 ## Project layout
 ```

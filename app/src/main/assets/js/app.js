@@ -373,7 +373,7 @@
     return topbar('Settings', true) + group(['setMe', 'user', 'You', `${esc(set.name) || 'Add your name'} · ${b}`])
       + group(['setAcc', 'bank', 'Accounts', s.accounts.length ? plural(s.accounts.length, 'account') : 'None yet'],
         ['setFx', 'rate', 'Exchange rates', used.length ? `1 ${b} = ${rateText(MM.pairRate(used[0], b))} ${used[0]}${used.length > 1 ? `, and ${used.length - 1} more` : ''}` : `You only use ${b}`],
-        ['setCats', 'grid', 'Your own categories', s.cats.length ? plural(s.cats.length, 'category', 'categories') : 'None yet'])
+        ['setCats', 'grid', 'Your categories', s.cats.length ? plural(s.cats.length, 'category', 'categories') : 'None yet'])
       + group(['setLook', 'moon', 'Look', { auto: 'Same as your phone', light: 'Light', dark: 'Dark' }[set.theme] || 'Same as your phone'],
         ['setLock', 'shield', 'Privacy', set.lock ? (fingerOn() ? 'PIN and fingerprint are on' : 'PIN lock is on') : 'PIN lock is off'],
         ['setData', 'data', 'Your data', `Last backup: ${set.lastBackup ? dayLabel(set.lastBackup) : 'never'}`])
@@ -388,7 +388,7 @@
   }
   const addBtn = (act, label) => `<button class="btn second full-w" style="margin-top:16px" data-act="${act}">${ic('plus')}${label}</button>`;
   const viewSetAcc = () => topbar('Accounts', true) + `<div class="list">${S().accounts.map((a) => `<button class="row" data-act="editAccount" data-id="${a.id}">${tile(accIcon(a.type))}<span class="grow"><span class="t1">${esc(a.name)}</span><span class="t2">${typeName(a.type)} · ${a.currency}</span></span>${ic('next', 'sm')}</button>`).join('') || empty('No accounts yet', 'Add the place where your money is kept.')}</div>${addBtn('newAccount', 'Add account')}`;
-  const viewSetCats = () => topbar('Your own categories', true) + `<div class="list">${S().cats.map((c) => `<button class="row" data-act="editCat" data-id="${c.id}">${tile(c.icon)}<span class="grow"><span class="t1">${esc(c.label)}</span><span class="t2">${c.type === 'income' ? 'Income' : 'Expense'}</span></span>${ic('next', 'sm')}</button>`).join('') || empty('None yet', 'Add one if the ready-made categories don\'t fit.')}</div>${addBtn('newCat', 'Add category')}`;
+  const viewSetCats = () => topbar('Your categories', true) + `<div class="list">${S().cats.map((c) => `<button class="row" data-act="editCat" data-id="${c.id}">${tile(c.icon)}<span class="grow"><span class="t1">${esc(c.label)}</span><span class="t2">${c.type === 'income' ? 'Income' : 'Expense'}</span></span>${ic('next', 'sm')}</button>`).join('') || empty('None yet', 'Add one if the ready-made categories don\'t fit.')}</div>${addBtn('newCat', 'Add category')}`;
   const viewSetLook = () => topbar('Look', true) + seg([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], S().settings.theme, 'theme', 'Light or dark') + '<p class="hint">Auto follows your phone.</p>';
   function viewSetLock() {
     const set = S().settings;
