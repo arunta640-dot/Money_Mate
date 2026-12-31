@@ -140,8 +140,8 @@
     $('#layer').appendChild(el); return { el, box: el.firstChild, put };
   }
   function pickList(t) {
-    const { el, box, put } = popup(t, 'opts'), bal = MM.balances(), isAcc = [...t.options].some((o) => MM.acc(o.value));
-    box.innerHTML = `<h3>${esc(boxLabel(t))}</h3><div role="listbox">${[...t.options].map((o) => { const a = isAcc && MM.acc(o.value); return `<button type="button" class="row" role="option" aria-selected="${o.selected}" data-v="${esc(o.value)}">${isAcc ? tile(a ? accIcon(a.type) : 'wallet') : ''}<span class="grow"><span class="t1">${esc(a ? a.name : o.textContent)}</span>${a ? `<span class="t2 num">${money(bal[a.id], a.currency)}</span>` : ''}</span>${o.selected ? ic('check') : ''}</button>`; }).join('')}</div>`;
+    const { el, box, put } = popup(t, 'opts'), bal = MM.balances(), isAcc = [...t.options].some((o) => o.value === '@' || MM.acc(o.value));
+    box.innerHTML = `<h3>${esc(boxLabel(t))}</h3><div role="listbox">${[...t.options].map((o) => { const a = isAcc && MM.acc(o.value); return `<button type="button" class="row" role="option" aria-selected="${o.selected}" data-v="${esc(o.value)}">${isAcc ? tile(a ? accIcon(a.type) : o.value === '@' ? 'users' : 'wallet') : ''}<span class="grow"><span class="t1">${esc(a ? a.name : o.textContent)}</span>${a ? `<span class="t2 num">${money(bal[a.id], a.currency)}</span>` : o.value === '@' ? '<span class="t2">Family or a friend</span>' : ''}</span>${o.selected ? ic('check') : ''}</button>`; }).join('')}</div>`;
     el.onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) put(b.dataset.v); else if (e.target === el) el.remove(); };
     const on = $('[aria-selected="true"]', box); if (on) { on.scrollIntoView({ block: 'center' }); on.focus({ preventScroll: true }); }
   }
@@ -214,13 +214,13 @@
     if (t.type === 'loan') return loanRow(t, forAcc, dated);
     const c = MM.cat(t.type, t.category), a = MM.acc(t.accountId), b = t.toAccountId ? MM.acc(t.toAccountId) : null; if (!a) return '';
     const bits = []; if (!MM.isDone(t)) bits.push('Upcoming'); else if (dated) bits.push(dayLabel(t.date));
-    if (t.type === 'transfer') bits.push(`${esc(a.name)} → ${b ? esc(b.name) : 'deleted account'}`); else { if (t.desc && !dated) bits.push(esc(c.label)); if (!forAcc) bits.push(esc(a.name)); }
+    if (t.type === 'transfer') bits.push(`${esc(a.name)} → ${b ? esc(b.name) : 'deleted account'}`); else { if (t.toName ? true : t.desc && !dated) bits.push(esc(c.label)); if (t.toName && t.desc) bits.push(esc(t.desc)); if (!forAcc) bits.push(esc(a.name)); }
     let amt, small = '';
     if (t.type === 'income') amt = `<span class="pos">+${money(t.amount, t.currency)}</span>`;
-    else if (t.type === 'expense') amt = '−' + money(t.amount, t.currency);
+    else if (t.type === 'expense') { amt = '−' + money(t.amount, t.currency); if (t.toName && t.toCur !== t.currency) small = `<small>→ ${money(t.toAmount, t.toCur)}</small>`; }
     else if (forAcc && t.toAccountId === forAcc && b) amt = `<span class="pos">+${money(MM.num(t.toAmount, t.amount), b.currency)}</span>`;
     else { amt = (forAcc ? '−' : '') + money(t.amount, t.currency); if (b && b.currency !== t.currency) small = `<small>→ ${money(MM.num(t.toAmount, t.amount), b.currency)}</small>`; }
-    return `<button class="row" data-act="editTx" data-id="${t.id}">${tile(c.icon)}<span class="grow"><span class="t1">${esc(t.desc || c.label)}</span><span class="t2">${t.recurringId ? ic('repeat', 'xs') : ''}${bits.join(' · ') || typeName(a.type)}</span></span><span class="amt num">${amt}${small}</span></button>`;
+    return `<button class="row" data-act="editTx" data-id="${t.id}">${tile(c.icon)}<span class="grow"><span class="t1">${esc(t.toName || t.desc || c.label)}</span><span class="t2">${t.recurringId ? ic('repeat', 'xs') : ''}${bits.join(' · ') || typeName(a.type)}</span></span><span class="amt num">${amt}${small}</span></button>`;
   }
   /* The passbook: entries by day in one list, with the day's result on the right. */
   function ledger(all, forAcc) {
@@ -229,7 +229,7 @@
     const effect = (t) => {
       if (t.type === 'loan') return forAcc ? MM.LOAN[t.kind].acct * t.amount : t.kind === 'lost' ? -MM.convert(t.amount, t.currency, cur) : t.kind === 'letoff' ? MM.convert(t.amount, t.currency, cur) : 0;
       if (forAcc) return t.toAccountId === forAcc ? MM.num(t.toAmount, t.amount) : t.type === 'income' ? t.amount : -(t.amount + MM.num(t.fee));
-      return t.type === 'transfer' ? -MM.convert(MM.num(t.fee), t.currency, cur) : (t.type === 'income' ? 1 : -1) * MM.convert(t.amount, t.currency, cur);
+      return t.type === 'transfer' ? -MM.convert(MM.num(t.fee), t.currency, cur) : (t.type === 'income' ? 1 : -1) * MM.convert(t.amount + (t.type === 'income' ? 0 : MM.num(t.fee)), t.currency, cur);
     };
     return `<div class="list">${days.map((g) => { const net = MM.roundTo(g.items.reduce((s, t) => s + effect(t), 0), cur); return `<div class="day"><span>${dayLabel(g.d)}</span><span class="num">${net && g.items.length > 1 ? money(net, cur, { sign: true }) : ''}</span></div>${g.items.map((t) => txRow(t, forAcc)).join('')}`; }).join('')}</div>` +
       (all.length > shown.length ? `<button class="btn second full-w gap" data-act="more">Show more (${all.length - shown.length})</button>` : '');
@@ -299,14 +299,14 @@
   /* =================== ACTIVITY =================== */
   function filtered() {
     const q = ui.q.trim().toLowerCase(), qn = q.replace(/,/g, '');
-    const text = (t) => { const a = MM.acc(t.accountId), b = t.toAccountId ? MM.acc(t.toAccountId) : null; if (t.type === 'loan') return [who(t), t.desc, 'loan', MM.LOAN[t.kind].word, t.kind === 'lost' ? MM.cat('expense', 'Loss').label : '', a && a.name].join(' ').toLowerCase(); return [t.desc, MM.cat(t.type, t.category).label, a && a.name, b && b.name, t.note].join(' ').toLowerCase(); };
-    return S().transactions.filter((t) => (ui.actType === 'all' || t.type === ui.actType) && (ui.actMonth === 'all' || MM.ymOf(t.date) === ui.actMonth) && (ui.actAcc === 'all' || t.accountId === ui.actAcc || t.toAccountId === ui.actAcc) &&
+    const text = (t) => { const a = MM.acc(t.accountId), b = t.toAccountId ? MM.acc(t.toAccountId) : null; if (t.type === 'loan') return [who(t), t.desc, 'loan', MM.LOAN[t.kind].word, t.kind === 'lost' ? MM.cat('expense', 'Loss').label : '', a && a.name].join(' ').toLowerCase(); return [t.toName, t.desc, MM.cat(t.type, t.category).label, a && a.name, b && b.name, t.note].join(' ').toLowerCase(); };
+    return S().transactions.filter((t) => (ui.actType === 'all' || t.type === ui.actType || (ui.actType === 'transfer' && t.toName)) && (ui.actMonth === 'all' || MM.ymOf(t.date) === ui.actMonth) && (ui.actAcc === 'all' || t.accountId === ui.actAcc || t.toAccountId === ui.actAcc) &&
       (!q || text(t).includes(q) || (/^\d[\d.]*$/.test(qn) && String(t.amount).startsWith(qn)))).sort(newest);
   }
   function actList() {
     const all = filtered(), b = base();
     if (!all.length) return `<div class="list">${S().transactions.length ? empty('Nothing found', 'Try another word, or clear the filters.', 'clearFilters', 'Clear filters') : empty('Nothing here yet', 'Your income, expenses and transfers will show here.', 'addTxExpense', 'Add an expense')}</div>`;
-    let inc = 0, exp = 0; all.forEach((t) => { if (!MM.isDone(t) || (t.type === 'loan' && t.kind !== 'lost' && t.kind !== 'letoff')) return; if (t.type === 'transfer') { exp += MM.convert(MM.num(t.fee), t.currency, b); return; } const v = MM.convert(t.amount, t.currency, b); if (t.type === 'income' || t.kind === 'letoff') inc += v; else exp += v; });
+    let inc = 0, exp = 0; all.forEach((t) => { if (!MM.isDone(t) || (t.type === 'loan' && t.kind !== 'lost' && t.kind !== 'letoff')) return; if (t.type === 'transfer') { exp += MM.convert(MM.num(t.fee), t.currency, b); return; } const v = MM.convert(t.amount + (t.toName ? MM.num(t.fee) : 0), t.currency, b); if (t.type === 'income' || t.kind === 'letoff') inc += v; else exp += v; });
     return `<div class="card grid2" style="margin-bottom:16px">${fig('In', money(inc, b), 'pos')}${fig('Out', money(exp, b))}</div>` + ledger(all);
   }
   function viewActivity() {
@@ -396,6 +396,7 @@
       html += `<h2 class="sec">Sent from ${p.from} to ${p.to}</h2><div class="list"><div class="block"><div class="grid2">${fig('Sent', money(p.sent, p.from))}${fig('Received', money(p.got, p.to), 'pos')}</div><div class="grid2" style="margin-top:16px">${fig(many ? 'Average rate' : 'Rate', `1 ${p.from} = ${dec(p.rate)}`)}${fig('Fees paid', money(p.fee, p.from))}</div></div>
       ${many ? p.items.slice(0, 12).map((x) => `<button class="row" data-act="editTx" data-id="${x.t.id}"><span class="grow"><span class="t1 num">1 ${p.from} = ${dec(x.rate)}</span><span class="t2">${shortDate(x.t.date)}${x === p.best ? ' · <b class="pos">Best rate</b>' : ''}</span></span><span class="amt num">${money(x.t.amount, p.from)}</span></button>`).join('') : ''}</div>`;
     });
+    const sent = MM.sentTo(key); if (sent.length) html += `<h2 class="sec">Sent to people</h2><div class="list">${sent.map((x) => `<button class="row" data-act="findSent" data-id="${esc(x.name)}">${tile('users')}<span class="grow"><span class="t1">${esc(x.name)}</span><span class="t2">${plural(x.n, 'time')}</span></span><span class="amt num">${money(x.v, base())}${Object.keys(x.got).filter((c) => c !== base()).map((c) => `<small>→ ${money(x.got[c], c)}</small>`).join('')}</span></button>`).join('')}</div>`;
     if (st.big.length) html += `<h2 class="sec">Biggest one-time expenses</h2><div class="list">${st.big.map((x) => txRow(x.t, null, true)).join('')}</div>`;
     return html;
   }
@@ -473,14 +474,18 @@
   };
   const firstCat = (type) => (type === 'income' ? 'Salary' : 'Food');
   const freqOptions = (sel, none) => (none ? `<option value="">Doesn't repeat</option>` : '') + Object.entries(MM.FREQS).map(([k, l]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${l}</option>`).join('');
+  /* "Someone else" in the To list of a transfer. It is saved as Family spending, with the name, what arrived and the fee. */
+  const OTHER = '@', sentNames = () => { const m = new Map(); S().transactions.filter((t) => t.toName).sort(newest).forEach((t) => { const k = t.toName.toLowerCase(); if (!m.has(k)) m.set(k, t); }); return [...m.values()].slice(0, 6); };
+  const lastCur = () => { const t = sentNames()[0], a = S().accounts.find((x) => x.currency !== base()); return t ? t.toCur : a ? a.currency : base() === 'INR' ? 'BHD' : 'INR'; };
+  const target = () => (draft.toAccountId === OTHER ? { currency: draft.toCur } : MM.acc(draft.toAccountId)), famCat = () => (MM.catList('expense').find((c) => c.label.toLowerCase() === 'family') || { id: 'Family' }).id;
   function openTx(o) {
     const s = S(); if (!s.accounts.length) { toast('Add an account first'); openAccount(); return; }
-    const t = o.id ? s.transactions.find((x) => x.id === o.id) : null, src = t || o.copy, type = src ? src.type : o.type || 'expense';
+    const t = o.id ? s.transactions.find((x) => x.id === o.id) : null, src = t || o.copy, gave = !!(src && src.toName), type = gave ? 'transfer' : src ? src.type : o.type || 'expense';
     const accountId = src ? src.accountId : MM.acc(ui.tab === 'account' ? ui.acc : lastAccount) ? (ui.tab === 'account' ? ui.acc : lastAccount) : s.accounts[0].id;
-    draft = { id: t ? t.id : null, type, accountId, toAccountId: src && src.toAccountId ? src.toAccountId : '', amount: src ? src.amount : '', got: src && src.type === 'transfer' ? src.toAmount : '', fee: src && src.fee ? src.fee : '', rate: src && src.type === 'transfer' && src.amount > 0 ? src.toAmount / src.amount : null, typed: false, category: src ? src.category : firstCat(type), picked: !!src, desc: src ? src.desc : '', ...loanDraft(src, o), date: t ? t.date : MM.today(), repeat: '', touched: false };
+    draft = { id: t ? t.id : null, type, accountId, toAccountId: gave ? OTHER : src && src.toAccountId ? src.toAccountId : '', toName: gave ? src.toName : '', toCur: gave ? src.toCur : lastCur(), amount: src ? src.amount : '', got: type === 'transfer' && src ? src.toAmount : '', fee: src && src.fee ? src.fee : '', rate: src && type === 'transfer' && src.amount > 0 ? src.toAmount / src.amount : null, typed: false, category: src ? src.category : firstCat(type), picked: !!src, desc: src ? src.desc : '', ...loanDraft(src, o), date: t ? t.date : MM.today(), repeat: '', touched: false };
     renderTx(); if (!t && !o.copy && !o.pay) $('#amount').focus();
   }
-  const pair = () => { const a = MM.acc(draft.accountId), b = MM.acc(draft.toAccountId); return a && b ? a.currency + '>' + b.currency : ''; };
+  const pair = () => { const a = MM.acc(draft.accountId), b = target(); return a && b ? a.currency + '>' + b.currency : ''; };
   const TYPES = [['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer'], ['loan', 'Lend']];
   const typeSeg = (sel) => seg(TYPES, sel, 'txType', 'Type');
   const editBtns = (id) => (id ? `<div class="btns gap"><button type="button" class="btn second" data-act="copyTx" data-id="${id}">Add again today</button><button type="button" class="btn danger" data-act="delTx" data-id="${id}">Delete</button></div>` : '');
@@ -555,20 +560,20 @@
   function renderTx() {
     if (draft.type === 'loan') { renderLoan(); return; } if (!MM.acc(draft.accountId)) draft.accountId = S().accounts[0].id;
     const d = draft, s = S(), tr = d.type === 'transfer';
-    if (tr && s.accounts.length < 2) { endSheet(); toast('You need two accounts for a transfer', { label: 'Add one', fn: () => openAccount() }); return; }
-    const a = MM.acc(d.accountId); if (tr && (!MM.acc(d.toAccountId) || d.toAccountId === d.accountId)) d.toAccountId = s.accounts.find((x) => x.id !== d.accountId).id;
+    const a = MM.acc(d.accountId); if (tr && d.toAccountId !== OTHER && (!MM.acc(d.toAccountId) || d.toAccountId === d.accountId)) d.toAccountId = (s.accounts.find((x) => x.id !== d.accountId) || { id: OTHER }).id;
     if (!tr && !MM.catList(d.type).some((c) => c.id === d.category)) d.category = 'Other';
-    const to = tr ? MM.acc(d.toAccountId) : null, favs = d.id || tr ? [] : MM.favourites(d.type);
+    const to = tr ? target() : null, gift = tr && d.toAccountId === OTHER, past = gift ? sentNames() : [], favs = d.id || tr ? [] : MM.favourites(d.type);
     const same = tr && to.currency === a.currency, showGot = tr && (!same || (d.rate && Math.abs(d.rate - 1) > 1e-9));
     const accField = `<div class="field"><label for="accountId">${tr ? 'From' : 'Account'}</label><select id="accountId" name="accountId">${accOptions(d.accountId)}</select></div>`;
     let body = typeSeg(d.type) +
       `<div class="field"><label for="amount">${tr ? 'Amount sent' : 'Amount'}</label><div class="tagged"><input class="amount-input num" id="amount" name="amount" inputmode="decimal" placeholder="0" value="${esc(d.amount)}"><span>${a.currency}</span></div></div>`;
     if (favs.length) body += `<div class="chips" style="margin-top:8px" role="group" aria-label="Used often">${favs.map((f, i) => `<button type="button" class="chip" data-act="useFav" data-id="${i}">${esc(f.desc)}</button>`).join('')}</div>`;
-    if (tr) body += `<div class="two">${accField}<div class="field"><label for="toAccountId">To</label><select id="toAccountId" name="toAccountId">${accOptions(d.toAccountId, d.accountId)}</select></div></div>` +
+    if (tr) body += `<div class="two">${accField}<div class="field"><label for="toAccountId">To</label><select id="toAccountId" name="toAccountId">${accOptions(d.toAccountId, d.accountId)}<option value="${OTHER}" ${gift ? 'selected' : ''}>Someone else</option></select></div></div>` +
+      (gift ? `<div class="field"><label for="toName">Who gets it?</label><input id="toName" name="toName" maxlength="30" autocapitalize="words" value="${esc(d.toName)}" placeholder="Like: Father">${past.length ? `<div class="chips in" role="group" aria-label="People">${past.map((x) => `<button type="button" class="chip" data-act="pickSent" data-id="${esc(x.toName)}" aria-pressed="${x.toName.toLowerCase() === d.toName.trim().toLowerCase()}">${esc(x.toName)}</button>`).join('')}</div>` : ''}<span class="hint">This counts as Family spending.</span></div><div class="field"><label for="toCur">Currency they get</label><select id="toCur" name="toCur">${curOptions(d.toCur)}</select></div>` : '') +
       (showGot ? `<div class="field"><label for="got">Amount received</label><div class="tagged"><input id="got" name="got" inputmode="decimal" class="num" value="${esc(d.got)}" placeholder="0"><span>${to.currency}</span></div><span class="hint num" id="fxHint"></span></div>` : '') +
       `<div class="two"><div class="field"><label for="fee">Fee (optional)</label><div class="tagged"><input id="fee" name="fee" inputmode="decimal" class="num" value="${esc(d.fee)}" placeholder="0"><span>${a.currency}</span></div></div><div class="field"><label for="date">Date</label><input id="date" name="date" type="date" value="${d.date}"></div></div>`;
     else body += `<div class="field"><span class="lbl">Category</span>${catGrid(MM.catList(d.type), d.category, true, d.type)}</div><div class="two">${accField}<div class="field"><label for="date">Date</label><input id="date" name="date" type="date" value="${d.date}"></div></div>`;
-    const descField = `<div class="field"><label for="desc">Note (optional)</label><input id="desc" name="desc" maxlength="60" value="${esc(d.desc)}" placeholder="${tr ? 'Like: Sent home' : d.type === 'income' ? 'Like: December salary' : 'Like: Lulu'}"></div>`;
+    const descField = `<div class="field"><label for="desc">Note (optional)</label><input id="desc" name="desc" maxlength="60" value="${esc(d.desc)}" placeholder="${gift ? 'Like: House expenses' : tr ? 'Like: Sent home' : d.type === 'income' ? 'Like: December salary' : 'Like: Lulu'}"></div>`;
     body += !d.id && !tr ? `<div class="two">${descField}<div class="field"><label for="repeat">Repeat</label><select id="repeat" name="repeat">${freqOptions(d.repeat, true)}</select></div></div>` : descField;
     body += editBtns(d.id);
     openSheet(d.id ? 'Edit entry' : 'New entry', form('tx', d.id, body, d.id ? 'Save changes' : 'Save')); fxHint();
@@ -576,16 +581,16 @@
   /* Copies what is typed into the draft, so switching type or account never loses it. */
   function sync() {
     const f = $('#layer form[data-form="tx"]'); if (!f || !draft) return; draft.touched = true;
-    ['amount', 'accountId', 'toAccountId', 'got', 'fee', 'desc', 'date', 'category', 'repeat', 'person', 'covers', 'loanCur', 'due'].forEach((n) => { if (f.elements[n]) draft[n] = f.elements[n].value; });
+    ['amount', 'accountId', 'toAccountId', 'toName', 'toCur', 'got', 'fee', 'desc', 'date', 'category', 'repeat', 'person', 'covers', 'loanCur', 'due'].forEach((n) => { if (f.elements[n]) draft[n] = f.elements[n].value; });
   }
   function autoGot() {
     const f = $('#layer form[data-form="tx"]'); if (!f || draft.type !== 'transfer') return;
-    const a = MM.acc(draft.accountId), b = MM.acc(draft.toAccountId), x = MM.parseAmt(f.elements.amount.value);
+    const a = MM.acc(draft.accountId), b = target(), x = MM.parseAmt(f.elements.amount.value);
     if (f.elements.got && !draft.typed) { const r = draft.rate || MM.pairRate(b.currency, a.currency); draft.got = x > 0 ? String(MM.roundTo(x * r, b.currency)) : ''; f.elements.got.value = draft.got; }
     fxHint();
   }
   function fxHint() {
-    const h = $('#fxHint'); if (!h) return; const f = h.closest('form'), a = MM.acc(draft.accountId), b = MM.acc(draft.toAccountId), x = MM.parseAmt(f.elements.amount.value), y = MM.parseAmt(f.elements.got.value);
+    const h = $('#fxHint'); if (!h) return; const f = h.closest('form'), a = MM.acc(draft.accountId), b = target(), x = MM.parseAmt(f.elements.amount.value), y = MM.parseAmt(f.elements.got.value);
     h.textContent = x > 0 && y > 0 ? `1 ${a.currency} = ${rateText(y / x)} ${b.currency}. Change it to what really arrived.` : `Your rate: 1 ${a.currency} = ${rateText(MM.pairRate(b.currency, a.currency))} ${b.currency}.`;
   }
   const accountChanged = (was) => { if (draft.type === 'transfer') { if (draft.toAccountId === draft.accountId) draft.toAccountId = ''; const other = S().accounts.find((x) => x.id !== draft.accountId); if (!draft.toAccountId && other) draft.toAccountId = other.id; if (pair() !== was) { draft.rate = null; draft.typed = false; } } renderTx(); autoGot(); };
@@ -599,7 +604,7 @@
     if (old && old.recurringId) t.recurringId = old.recurringId;
     let tip = null;
     if (tr) {
-      const b = MM.acc(d.toAccountId); t.toAccountId = b.id;
+      const b = target(); if (d.toAccountId === OTHER) { if (!d.toName.trim()) return bad(f, 'toName', 'Type who gets it'); Object.assign(t, { type: 'expense', category: old && old.toName ? old.category : famCat(), toName: d.toName.trim(), toCur: b.currency }); } else t.toAccountId = b.id;
       if (f.elements.got) { const g = MM.roundTo(MM.parseAmt(d.got), b.currency); if (!(g > 0)) return bad(f, 'got', 'Type the amount that arrived'); t.toAmount = g; } else t.toAmount = amount;
       if (String(d.fee).trim()) { const fee = MM.roundTo(MM.parseAmt(d.fee), a.currency); if (!(fee >= 0)) return bad(f, 'fee', 'Type a number, or leave it empty'); if (fee > 0) t.fee = fee; }
       const r = t.toAmount / amount, mine = MM.pairRate(b.currency, a.currency);
@@ -834,13 +839,17 @@
   const A = {
     nav: (el) => go(el.dataset.id), leave: () => leave(), goPlan: (el) => { ui.planTab = el.dataset.id; go('plan'); }, seeAll: () => { Object.assign(ui, { actMonth: 'all', actAcc: 'all', actType: 'all', q: '' }); go('activity'); },
     openCard: (el) => { const box = el.parentNode, i = [...box.children].indexOf(el); if (i !== ui.card) { box.scrollTo({ left: i * cardStep(box), behavior: 'smooth' }); return; } if (el.dataset.id) { ui.acc = el.dataset.id; go('account'); } else go('insights'); },
-    openAcc: (el) => { ui.acc = el.dataset.id; go('account'); }, openCat: (el) => { Object.assign(ui, { actMonth: ui.insMode === 'year' ? 'all' : ui.insMonth, actAcc: 'all', actType: ['Fees', 'Loss'].includes(el.dataset.id) ? 'all' : 'expense', q: el.dataset.id === 'Fees' ? '' : MM.cat('expense', el.dataset.id).label }); go('activity'); },
+    openAcc: (el) => { ui.acc = el.dataset.id; go('account'); }, findSent: (el) => { Object.assign(ui, { actMonth: ui.insMode === 'year' ? 'all' : ui.insMonth, actAcc: 'all', actType: 'transfer', q: el.dataset.id }); go('activity'); }, openCat: (el) => { Object.assign(ui, { actMonth: ui.insMode === 'year' ? 'all' : ui.insMonth, actAcc: 'all', actType: ['Fees', 'Loss'].includes(el.dataset.id) ? 'all' : 'expense', q: el.dataset.id === 'Fees' ? '' : MM.cat('expense', el.dataset.id).label }); go('activity'); },
     addTx: (el) => openTx({ type: el.dataset.id }), addTxExpense: () => openTx({ type: 'expense' }), editTx: async (el) => { const t = S().transactions.find((x) => x.id === el.dataset.id); if (t.type === 'loan' && (t.kind === 'lost' || t.kind === 'letoff')) { if (await ask({ title: `${MM.LOAN[t.kind].word}: ${money(t.amount, t.currency)}`, body: `Take this back? The loan with ${who(t)} will be open again.`, ok: 'Take back' })) drop('transactions', t.id, 'Open again'); return; } openTx({ id: t.id }); },
     openPerson: (el) => { ui.person = el.dataset.id; go('person'); }, editPerson: (el) => openPersonEdit(el.dataset.id), dropLoan: (el) => dropLoan(el.dataset.id), openMove, noMove: () => { S().settings.noMove = true; endSheet(); saved('Left as they are'); },
+    pickSent: (el) => { sync(); const x = sentNames().find((t) => t.toName === el.dataset.id); draft.toName = x.toName; if (draft.toCur !== x.toCur) { draft.toCur = x.toCur; draft.rate = null; draft.typed = false; } renderTx(); autoGot(); },
     moreLoan: (el) => openTx({ type: 'loan', person: el.dataset.id }), payLoan: (el) => { const x = MM.people().find((y) => y.p.id === el.dataset.id), c = x.open[0], same = accCur(MM.acc(lastAccount) ? lastAccount : S().accounts.length ? S().accounts[0].id : '-' + c) === c; openTx({ type: 'loan', kind: 'back', person: x.p.id, cur: c, pay: same ? String(Math.abs(x.by[c])) : '' }); if (!same && draft) { const a = S().accounts.find((y) => y.currency === c); draft.accountId = a ? a.id : '-' + c; draft.amount = String(Math.abs(x.by[c])); renderTx(); } },
     loanKind: (el) => { if (el.dataset.id === draft.kind) return; sync(); draft.kind = el.dataset.id; draft.coversTyped = false; renderTx(); }, pickPerson: (el) => { sync(); draft.person = S().people.find((p) => p.id === el.dataset.id).name; renderTx(); }, copyTx: (el) => openTx({ copy: S().transactions.find((t) => t.id === el.dataset.id) }), delTx: (el) => drop('transactions', el.dataset.id, 'Deleted'),
     closeSheet,
-    txType: (el) => { if (el.dataset.id === draft.type) return; sync(); const from = draft.type; draft.type = el.dataset.id; if (draft.type === 'loan') { if (draft.id && !draft.person) { draft.person = draft.desc; draft.desc = ''; if (from === 'income') draft.kind = 'back'; } renderTx(); return; } if (from === 'loan' && !draft.desc) draft.desc = draft.person; if (from === 'loan') draft.toAccountId = ''; if (draft.type !== 'transfer' && (!draft.picked || draft.category === 'Loan' || !MM.catList(draft.type).some((c) => c.id === draft.category))) draft.category = firstCat(draft.type); draft.rate = null; draft.typed = false; renderTx(); autoGot(); },
+    txType: (el) => { if (el.dataset.id === draft.type) return; sync(); const from = draft.type; draft.type = el.dataset.id; if (draft.type === 'loan') { if (from === 'transfer' && draft.toAccountId === OTHER && draft.toName.trim()) draft.person = draft.toName; else if (draft.id && !draft.person) { draft.person = draft.desc; draft.desc = ''; if (from === 'income') draft.kind = 'back'; } renderTx(); return; } if (from === 'loan' && !draft.desc) draft.desc = draft.person; if (from === 'loan') draft.toAccountId = '';
+      if (draft.type === 'transfer' && !draft.toAccountId && draft.id && from === 'expense' && draft.category === famCat()) { draft.toAccountId = OTHER; draft.toName = draft.desc; draft.desc = ''; } /* an old Family expense becomes "sent to" */
+      if (from === 'transfer' && draft.toAccountId === OTHER) { if (!draft.desc) draft.desc = draft.toName; if (draft.type === 'expense') { draft.category = famCat(); draft.picked = true; } }
+      if (draft.type !== 'transfer' && (!draft.picked || draft.category === 'Loan' || !MM.catList(draft.type).some((c) => c.id === draft.category))) draft.category = firstCat(draft.type); draft.rate = null; draft.typed = false; renderTx(); autoGot(); },
     moreCats: (el) => { $$('.cat[hidden]', el.parentNode).forEach((b) => { b.hidden = false; }); el.remove(); if (draft) draft.touched = true; },
     pickCat: (el) => { const g = el.closest('.cats'); press(g, el); $('input[name=category]', g).value = el.dataset.id; if (draft) { draft.picked = true; draft.touched = true; } },
     useFav: (el) => { const f = MM.favourites(draft.type)[Number(el.dataset.id)]; sync(); Object.assign(draft, { desc: f.desc, category: f.category, accountId: f.accountId, picked: true }); renderTx(); },
@@ -886,7 +895,7 @@
     else if (t.classList.contains('restore')) restoreFile(t);
     else if (t.id === 'atype' && !t.closest('form').dataset.id) { const b = $(`[data-act=side][data-id=${t.value === 'card' ? 'owe' : 'have'}]`, t.closest('form')); if (b) A.side(b); }
     else if (draft && t.id === 'person') { if (draft.kind === 'back') { const L = loanOf(draft), f = t.form; if (L.cur && ((L.cur !== accCur(draft.accountId)) !== !!f.elements.covers || (L.open.length > 1) !== !!f.elements.loanCur)) { sync(); renderTx(); } } } /* redraw only when the form must change, or the next tap is lost */
-    else if (draft && (t.id === 'accountId' || t.id === 'toAccountId' || t.id === 'loanCur')) { if (draft.type === 'loan') { sync(); draft.coversTyped = false; renderTx(); return; } const was = pair(); sync(); accountChanged(was); }
+    else if (draft && (t.id === 'accountId' || t.id === 'toAccountId' || t.id === 'toCur' || t.id === 'loanCur')) { if (draft.type === 'loan') { sync(); draft.coversTyped = false; renderTx(); return; } const was = pair(); sync(); accountChanged(was); }
   });
 
   /* ---------- light or dark, and the Android side ---------- */

@@ -19,7 +19,7 @@ const MMReport = (() => {
     list.forEach((t) => {
       if (t.type === 'loan') { move(t.accountId, MM.LOAN[t.kind].acct * t.amount); const v = MM.convert(t.amount, t.currency, base); if (t.kind === 'lost') add(exp, MM.cat('expense', 'Loss').label, v); if (t.kind === 'letoff') add(inc, 'Loans you need not pay', v); return; }
       if (t.type === 'transfer') { move(t.accountId, -(t.amount + MM.num(t.fee))); move(t.toAccountId, MM.num(t.toAmount, t.amount)); if (t.fee > 0 && (!id || t.accountId === id)) add(exp, MM.cat('expense', 'Fees').label, MM.convert(t.fee, t.currency, base)); return; }
-      move(t.accountId, t.type === 'income' ? t.amount : -t.amount); add(t.type === 'income' ? inc : exp, MM.cat(t.type, t.category).label, MM.convert(t.amount, t.currency, base));
+      move(t.accountId, t.type === 'income' ? t.amount : -(t.amount + MM.num(t.fee))); if (t.fee > 0) add(exp, MM.cat('expense', 'Fees').label, MM.convert(t.fee, t.currency, base)); add(t.type === 'income' ? inc : exp, MM.cat(t.type, t.category).label, MM.convert(t.amount, t.currency, base));
     });
     const accounts = s.accounts.filter((a) => !id || a.id === id).map((a) => ({ id: a.id, name: a.name, cur: a.currency, start: start[a.id], in: MM.roundTo(flow[a.id].in, a.currency), out: MM.roundTo(flow[a.id].out, a.currency), end: end[a.id] }));
     let run = id ? start[id] : 0;
@@ -29,7 +29,7 @@ const MMReport = (() => {
       else if (t.type === 'transfer') {
         r.what = `${a ? a.name : ''} → ${b ? b.name : ''}`; r.cat = 'Transfer'; r.sub = [t.desc, t.fee > 0 ? `Fee ${money(t.fee, t.currency)}` : ''].filter(Boolean).join(', ');
         if (id) { if (t.accountId === id) r.v = -(t.amount + MM.num(t.fee)); else { r.v = MM.num(t.toAmount, t.amount); r.cur = b.currency; } } else { r.plain = t.amount; if (b && b.currency !== t.currency) r.sub = [r.sub, `${money(t.toAmount, b.currency)} received`].filter(Boolean).join(', '); }
-      } else { const c = MM.cat(t.type, t.category).label; r.what = t.desc || c; r.cat = c; r.v = t.type === 'income' ? t.amount : -t.amount; }
+      } else { const c = MM.cat(t.type, t.category).label; r.what = t.desc || c; r.cat = c; r.v = t.type === 'income' ? t.amount : -(t.amount + (id ? MM.num(t.fee) : 0)); if (t.toName) { r.what = t.toName; r.sub = [t.desc, t.fee > 0 ? `Fee ${money(t.fee, t.currency)}` : '', t.toCur !== t.currency ? `${money(t.toAmount, t.toCur)} received` : ''].filter(Boolean).join(', '); } }
       if (id) { run = MM.roundTo(run + r.v, base); r.run = run; } return r;
     });
     const sum = (m) => Object.values(m).reduce((x, v) => x + v, 0), order = (m) => Object.entries(m).filter((x) => x[1] > 0).sort((x, y) => y[1] - x[1]);

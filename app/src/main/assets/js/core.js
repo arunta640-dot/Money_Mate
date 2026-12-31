@@ -1,7 +1,7 @@
 'use strict';
 /* MoneyMate core: data store, money/FX helpers, migration, recurring engine, export. No UI here. */
 const MM = (function () {
-  const KEY = 'moneymate.v2', OLD_KEY = 'moneymate.v1', PREV_KEY = 'moneymate.v2.prev', PREV_DAY = 'moneymate.v2.prevDay', BAD_KEY = 'moneymate.v2.damaged', VERSION = '3.5.0';
+  const KEY = 'moneymate.v2', OLD_KEY = 'moneymate.v1', PREV_KEY = 'moneymate.v2.prev', PREV_DAY = 'moneymate.v2.prevDay', BAD_KEY = 'moneymate.v2.damaged', VERSION = '3.6.0';
 
   /* usd = units of currency per 1 USD. Defaults are approximate and editable in Settings. */
   const CURRENCIES = {
@@ -151,6 +151,8 @@ const MM = (function () {
         const type = ['income', 'transfer'].includes(t.type) ? t.type : 'expense', acct = sid(t.accountId);
         const r = { id: sid(t.id), type, amount: num(t.amount), currency: isCur(t.currency) ? t.currency : cur[acct], accountId: acct, category: type === 'transfer' ? 'Transfer' : str(t.category, 60) || 'Other', desc: str(t.desc, 60), date: t.date, note: str(t.note, 200), created: num(t.created) };
         if (type === 'transfer') { r.toAccountId = sid(t.toAccountId); r.toAmount = num(t.toAmount, r.amount); if (num(t.fee) > 0) r.fee = num(t.fee); }
+        /* Money sent straight to another person: an expense that also remembers who got it, what arrived and the fee. */
+        if (type === 'expense' && str(t.toName, 30).trim()) { r.toName = str(t.toName, 30).trim(); r.toCur = isCur(t.toCur) ? t.toCur : r.currency; r.toAmount = num(t.toAmount) > 0 ? num(t.toAmount) : r.amount; if (num(t.fee) > 0) r.fee = num(t.fee); }
         if (t.recurringId) r.recurringId = sid(t.recurringId);
         return r;
       });
@@ -242,7 +244,7 @@ const MM = (function () {
     const add = (c, v) => { exp += v; byCat[c] = (byCat[c] || 0) + v; };
     state.transactions.forEach((t) => {
       if (!t.date.startsWith(prefix) || t.date > end) return;
-      if (t.type === 'transfer') { if (t.fee > 0) add('Fees', convert(t.fee, t.currency, base)); return; }
+      if (t.fee > 0) add('Fees', convert(t.fee, t.currency, base)); if (t.type === 'transfer') return;
       const v = convert(t.amount, t.currency, base);
       if (t.type === 'loan') { if (t.kind === 'lost') add('Loss', v); else if (t.kind === 'letoff') inc += v; return; }
       if (t.type === 'income') inc += v; else { add(t.category, v); if (!t.recurringId) big.push({ t, v }); }
@@ -254,21 +256,26 @@ const MM = (function () {
     const now = today();
     return state.transactions.reduce((s, t) => {
       if (ymOf(t.date) !== ym || t.date > now) return s;
-      if (t.type === 'expense' && t.category === category) return s + convert(t.amount, t.currency, cur);
-      if (category === 'Fees' && t.type === 'transfer' && t.fee > 0) return s + convert(t.fee, t.currency, cur);
-      return s;
+      if (category === 'Fees' && t.fee > 0) s += convert(t.fee, t.currency, cur);
+      return t.type === 'expense' && t.category === category ? s + convert(t.amount, t.currency, cur) : s;
     }, 0);
   }
   /* Money moved between two currencies: totals, real average rate (fees included) and every transfer, newest first. */
   function sentPairs(prefix) {
     const m = {}, now = today();
     state.transactions.forEach((t) => {
-      if (t.type !== 'transfer' || !t.date.startsWith(prefix) || t.date > now) return;
-      const a = acc(t.accountId), b = acc(t.toAccountId); if (!a || !b || a.currency === b.currency || !(num(t.toAmount) > 0)) return;
+      if ((t.type !== 'transfer' && !t.toName) || !t.date.startsWith(prefix) || t.date > now) return;
+      const a = acc(t.accountId), b = t.toName ? { currency: t.toCur } : acc(t.toAccountId); if (!a || !b || a.currency === b.currency || !(num(t.toAmount) > 0)) return;
       const k = a.currency + '>' + b.currency, p = m[k] || (m[k] = { from: a.currency, to: b.currency, sent: 0, got: 0, fee: 0, items: [] });
       p.sent += t.amount; p.got += num(t.toAmount); p.fee += num(t.fee); p.items.push({ t, rate: num(t.toAmount) / t.amount });
     });
     return Object.values(m).map((p) => { p.items.sort((x, y) => y.t.date.localeCompare(x.t.date)); p.rate = p.got / p.sent; p.best = p.items.reduce((x, y) => (y.rate > x.rate ? y : x)); return p; }).sort((x, y) => y.items.length - x.items.length);
+  }
+  /* People the money was sent to, the biggest total first. */
+  function sentTo(prefix) {
+    const m = {}, now = today(), b = state.settings.base;
+    state.transactions.forEach((t) => { if (!t.toName || !t.date.startsWith(prefix) || t.date > now) return; const k = t.toName.toLowerCase(), x = m[k] || (m[k] = { name: t.toName, n: 0, v: 0, got: {}, last: '' }); x.n++; x.v += convert(t.amount, t.currency, b); x.got[t.toCur] = (x.got[t.toCur] || 0) + t.toAmount; if (t.date >= x.last) { x.last = t.date; x.name = t.toName; } });
+    return Object.values(m).sort((x, y) => y.v - x.v);
   }
   function monthsPresent() {
     const s = new Set(state.transactions.map((t) => ymOf(t.date))); s.add(ymOf(today()));
@@ -284,7 +291,7 @@ const MM = (function () {
   function favourites(type) {
     const from = addMonths(ymOf(today()), -3), m = {};
     state.transactions.forEach((t) => {
-      if (t.type !== type || !t.desc || t.recurringId || ymOf(t.date) < from || !acc(t.accountId)) return;
+      if (t.type !== type || !t.desc || t.recurringId || t.toName || ymOf(t.date) < from || !acc(t.accountId)) return;
       const k = t.desc.toLowerCase(), x = m[k] || (m[k] = { desc: t.desc, category: t.category, accountId: t.accountId, n: 0, d: '' }); x.n++;
       if (t.date >= x.d) { x.d = t.date; x.desc = t.desc; x.category = t.category; x.accountId = t.accountId; }
     });
@@ -410,11 +417,11 @@ const MM = (function () {
   }
   /* pick: only these entries. Leave it out for everything. */
   function csv(pick) {
-    const head = ['Date', 'Type', 'Account', 'Category', 'Description', 'Amount', 'Currency', 'To account', 'Amount received', 'Fee', 'Note'];
+    const head = ['Date', 'Type', 'Account', 'Category', 'Description', 'Amount', 'Currency', 'To', 'Amount received', 'Fee', 'Note', 'Currency received'];
     const rows = [...(pick || state.transactions)].sort((a, b) => a.date.localeCompare(b.date)).map((t) => {
       const a = acc(t.accountId), b = t.toAccountId ? acc(t.toAccountId) : null;
       if (t.type === 'loan') { const p = state.people.find((x) => x.id === t.person); return [t.date, LOAN[t.kind].word, a ? a.name : '', 'Loan', (p ? p.name : '') + (t.desc ? ', ' + t.desc : ''), t.amount, t.currency, '', '', '', t.loanCur === t.currency ? t.note || '' : 'Covers ' + t.loanAmt + ' ' + t.loanCur]; }
-      return [t.date, t.type, a ? a.name : '', t.type === 'transfer' ? '' : cat(t.type, t.category).label, t.desc || '', t.amount, t.currency, b ? b.name : '', t.type === 'transfer' ? num(t.toAmount, t.amount) : '', t.fee || '', t.note || ''];
+      return [t.date, t.type, a ? a.name : '', t.type === 'transfer' ? '' : cat(t.type, t.category).label, t.desc || '', t.amount, t.currency, b ? b.name : t.toName || '', t.type === 'transfer' || t.toName ? num(t.toAmount, t.amount) : '', t.fee || '', t.note || '', b ? b.currency : t.toCur || ''];
     });
     return '﻿' + [head, ...rows].map((r) => r.map((v) => { v = String(v == null ? '' : v); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }).join(',')).join('\r\n');
   }
@@ -432,7 +439,7 @@ const MM = (function () {
     VERSION, CURRENCIES, FREQS, catList, cat, uid, load, save, onChange, replaceAll, reset, normalize, snap, unsnap,
     get s() { return state; }, get lastError() { return lastError; }, get loadNote() { return loadNote; },
     today, ymOf, addMonths, addDays, monthLabel, parseD, daysIn, clampDay, isDone, isDate,
-    decOf, rateOf, convert, pairRate, fmt, num, roundTo, parseAmt, acc, balances, netWorth, stats, spentInCategory, sentPairs, monthsPresent, trend, favourites, categoryFor, usedCats,
+    decOf, rateOf, convert, pairRate, fmt, num, roundTo, parseAmt, acc, balances, netWorth, stats, spentInCategory, sentPairs, sentTo, monthsPresent, trend, favourites, categoryFor, usedCats,
     LOAN, people, owedTotals, findPerson, person, mergePeople, oldLoans, moveLoans, runRecurring, resume, stepDate, upcoming, perMonth, removeAccount, removeCategory, setPin, checkPin, passLock, pinWait, download, exportCSV, csv, backup, markBackup,
   };
 })();
