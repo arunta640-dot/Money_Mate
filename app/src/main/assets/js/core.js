@@ -1,7 +1,7 @@
 'use strict';
 /* MoneyMate core: data store, money/FX helpers, migration, recurring engine, export. No UI here. */
 const MM = (function () {
-  const KEY = 'moneymate.v2', OLD_KEY = 'moneymate.v1', PREV_KEY = 'moneymate.v2.prev', PREV_DAY = 'moneymate.v2.prevDay', BAD_KEY = 'moneymate.v2.damaged', VERSION = '3.4.0';
+  const KEY = 'moneymate.v2', OLD_KEY = 'moneymate.v1', PREV_KEY = 'moneymate.v2.prev', PREV_DAY = 'moneymate.v2.prevDay', BAD_KEY = 'moneymate.v2.damaged', VERSION = '3.5.0';
 
   /* usd = units of currency per 1 USD. Defaults are approximate and editable in Settings. */
   const CURRENCIES = {
@@ -408,16 +408,17 @@ const MM = (function () {
     const a = document.createElement('a'), url = URL.createObjectURL(new Blob([content], { type: mime }));
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  function csv() {
+  /* pick: only these entries. Leave it out for everything. */
+  function csv(pick) {
     const head = ['Date', 'Type', 'Account', 'Category', 'Description', 'Amount', 'Currency', 'To account', 'Amount received', 'Fee', 'Note'];
-    const rows = [...state.transactions].sort((a, b) => a.date.localeCompare(b.date)).map((t) => {
+    const rows = [...(pick || state.transactions)].sort((a, b) => a.date.localeCompare(b.date)).map((t) => {
       const a = acc(t.accountId), b = t.toAccountId ? acc(t.toAccountId) : null;
       if (t.type === 'loan') { const p = state.people.find((x) => x.id === t.person); return [t.date, LOAN[t.kind].word, a ? a.name : '', 'Loan', (p ? p.name : '') + (t.desc ? ', ' + t.desc : ''), t.amount, t.currency, '', '', '', t.loanCur === t.currency ? t.note || '' : 'Covers ' + t.loanAmt + ' ' + t.loanCur]; }
       return [t.date, t.type, a ? a.name : '', t.type === 'transfer' ? '' : cat(t.type, t.category).label, t.desc || '', t.amount, t.currency, b ? b.name : '', t.type === 'transfer' ? num(t.toAmount, t.amount) : '', t.fee || '', t.note || ''];
     });
     return '﻿' + [head, ...rows].map((r) => r.map((v) => { v = String(v == null ? '' : v); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }).join(',')).join('\r\n');
   }
-  function exportCSV() { download('moneymate-transactions-' + today() + '.csv', csv(), 'text/csv'); }
+  function exportCSV(pick, tag) { download(`moneymate-entries-${tag || today()}.csv`, csv(pick), 'text/csv'); }
   /* The date is only marked once the file is really saved (Android reports back through __mmSaved). */
   function backup() {
     const copy = JSON.parse(JSON.stringify(state)); copy.settings.lock = null; /* never write the PIN hash into a file */
@@ -432,6 +433,6 @@ const MM = (function () {
     get s() { return state; }, get lastError() { return lastError; }, get loadNote() { return loadNote; },
     today, ymOf, addMonths, addDays, monthLabel, parseD, daysIn, clampDay, isDone, isDate,
     decOf, rateOf, convert, pairRate, fmt, num, roundTo, parseAmt, acc, balances, netWorth, stats, spentInCategory, sentPairs, monthsPresent, trend, favourites, categoryFor, usedCats,
-    LOAN, people, owedTotals, findPerson, person, mergePeople, oldLoans, moveLoans, runRecurring, resume, stepDate, upcoming, perMonth, removeAccount, removeCategory, setPin, checkPin, passLock, pinWait, exportCSV, csv, backup, markBackup,
+    LOAN, people, owedTotals, findPerson, person, mergePeople, oldLoans, moveLoans, runRecurring, resume, stepDate, upcoming, perMonth, removeAccount, removeCategory, setPin, checkPin, passLock, pinWait, download, exportCSV, csv, backup, markBackup,
   };
 })();

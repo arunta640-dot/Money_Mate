@@ -130,6 +130,45 @@
       $('#layer').appendChild(el); el.querySelector('[data-r="0"]').focus();
     });
   }
+  /* ---------- our own lists and calendar, in place of Android's grey ones ---------- */
+  const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'], FULLDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const boxLabel = (t) => t.getAttribute('aria-label') || (t.id && $(`label[for="${t.id}"]`) ? $(`label[for="${t.id}"]`).textContent : 'Choose');
+  function popup(t, cls) {
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); /* closes the keyboard */
+    const el = document.createElement('div'); el.className = 'scrim dialog pick'; el.innerHTML = `<div class="box ${cls}" role="dialog" aria-modal="true" aria-label="${esc(boxLabel(t))}"></div>`;
+    const put = (v) => { el.remove(); if (!t.isConnected || t.value === v) return; t.value = v; ['input', 'change'].forEach((n) => t.dispatchEvent(new Event(n, { bubbles: true }))); };
+    $('#layer').appendChild(el); return { el, box: el.firstChild, put };
+  }
+  function pickList(t) {
+    const { el, box, put } = popup(t, 'opts'), bal = MM.balances(), isAcc = [...t.options].some((o) => MM.acc(o.value));
+    box.innerHTML = `<h3>${esc(boxLabel(t))}</h3><div role="listbox">${[...t.options].map((o) => { const a = isAcc && MM.acc(o.value); return `<button type="button" class="row" role="option" aria-selected="${o.selected}" data-v="${esc(o.value)}">${isAcc ? tile(a ? accIcon(a.type) : 'wallet') : ''}<span class="grow"><span class="t1">${esc(a ? a.name : o.textContent)}</span>${a ? `<span class="t2 num">${money(bal[a.id], a.currency)}</span>` : ''}</span>${o.selected ? ic('check') : ''}</button>`; }).join('')}</div>`;
+    el.onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) put(b.dataset.v); else if (e.target === el) el.remove(); };
+    const on = $('[aria-selected="true"]', box); if (on) { on.scrollIntoView({ block: 'center' }); on.focus({ preventScroll: true }); }
+  }
+  function pickDate(t) {
+    const { el, box, put } = popup(t, 'cal'), now = MM.today(), max = t.max || '9999-12-31', free = t.id !== 'date' && t.id !== 'rn';
+    let ym = (t.value || now).slice(0, 7), months = false;
+    const two = (n) => String(n).padStart(2, '0'), move = (k) => { let [y, m] = ym.split('-').map(Number); m += k; while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; } ym = `${y}-${two(m)}`; };
+    const draw = () => {
+      const [y, m] = ym.split('-').map(Number), first = new Date(y, m - 1, 1).getDay(), len = new Date(y, m, 0).getDate(); let cells = '';
+      if (months) for (let i = 1; i <= 12; i++) { const k = `${y}-${two(i)}`; cells += `<button type="button" data-m="${k}" ${k > max.slice(0, 7) ? 'disabled' : ''} aria-pressed="${k === (t.value || now).slice(0, 7)}">${MM.monthLabel(k, true)}</button>`; }
+      else for (let i = 0; i < 42; i++) { const d = i - first + 1; if (d < 1 || d > len) { cells += '<span></span>'; continue; } const v = `${ym}-${two(d)}`; cells += `<button type="button" data-v="${v}" class="num ${v === now ? 'now' : ''}" ${v > max ? 'disabled' : ''} aria-pressed="${v === t.value}" aria-label="${FULLDAYS[i % 7]} ${dateText(v)}">${d}</button>`; }
+      box.innerHTML = `<div class="calhead"><button type="button" class="icon-btn" data-k="-1" aria-label="${months ? 'Year before' : 'Month before'}">${ic('back')}</button><button type="button" class="mon" data-k="m" aria-label="Choose a month">${months ? y : MM.monthLabel(ym)}</button><button type="button" class="icon-btn" data-k="1" aria-label="${months ? 'Next year' : 'Next month'}" ${(months ? `${y + 1}-01` : `${ym}-99`) > max ? 'disabled' : ''}>${ic('next')}</button></div>
+        ${months ? '' : `<div class="week" aria-hidden="true">${DAYS.map((d) => `<span>${d}</span>`).join('')}</div>`}<div class="${months ? 'months' : 'days'}">${cells}</div>
+        <div class="btns"><button type="button" class="btn second" data-k="${free && t.value ? 'clear' : 'x'}">${free && t.value ? 'No date' : 'Cancel'}</button><button type="button" class="btn" data-v="${now}">Today</button></div>`;
+    };
+    el.onclick = (e) => {
+      const b = e.target.closest('button'); if (e.target === el) return el.remove(); if (!b) return; const k = b.dataset.k;
+      if (b.dataset.v) return put(b.dataset.v); if (k === 'x') return el.remove(); if (k === 'clear') return put('');
+      if (b.dataset.m) { ym = b.dataset.m; months = false; } else if (k === 'm') months = !months; else move(Number(k) * (months ? 12 : 1)); draw();
+      const same = $(`[data-k="${k}"]`, box); if (same && !same.disabled) same.focus();
+    };
+    draw();
+  }
+  const ownBox = (t) => t && t.matches && !t.disabled && (t.matches('select') ? pickList : t.matches('input[type="date"]') ? pickDate : null);
+  document.addEventListener('mousedown', (e) => { if (ownBox(e.target)) e.preventDefault(); }, true); /* Android opens its own list on this */
+  document.addEventListener('click', (e) => { const f = ownBox(e.target); if (f) { e.preventDefault(); f(e.target); } }, true);
+  document.addEventListener('keydown', (e) => { if (e.target.matches && e.target.matches('select') && ['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); pickList(e.target); } }, true);
   function removeSheet() { const s = $('#layer > .scrim[data-sheet]'); if (s) s.remove(); }
   function closeSheet() {
     if (catReturn && draft) { catReturn = false; renderTx(); return; } /* back from "New category" to the entry being typed */
@@ -272,7 +311,7 @@
   }
   function viewActivity() {
     const s = S(), months = MM.monthsPresent(); if (!months.includes(ui.actMonth)) ui.actMonth = 'all'; if (!MM.acc(ui.actAcc)) ui.actAcc = 'all';
-    return topbar('Activity') + `<div class="search"><div>${ic('search')}<input id="q" type="search" placeholder="Search" value="${esc(ui.q)}" aria-label="Search by name, category, account or amount"></div><button class="icon-btn" data-act="exportCsv" aria-label="Save as a spreadsheet file">${ic('download')}</button></div>
+    return topbar('Activity') + `<div class="search"><div>${ic('search')}<input id="q" type="search" placeholder="Search" value="${esc(ui.q)}" aria-label="Search by name, category, account or amount"></div><button class="icon-btn" data-act="openReport" aria-label="Save a report">${ic('download')}</button></div>
       <div class="two tight"><select id="fMonth" aria-label="Month"><option value="all">All months</option>${months.map((m) => `<option value="${m}" ${ui.actMonth === m ? 'selected' : ''}>${MM.monthLabel(m)}</option>`).join('')}</select>
       <select id="fAcc" aria-label="Account"><option value="all">All accounts</option>${s.accounts.map((a) => `<option value="${a.id}" ${ui.actAcc === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>
       <div class="chips fill" style="margin-top:8px;margin-bottom:16px">${[['all', 'All'], ['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer'], ['loan', 'Loans']].map(([k, l]) => `<button class="chip" data-act="filterType" data-id="${k}" aria-pressed="${ui.actType === k}">${l}</button>`).join('')}</div><div id="actList">${actList()}</div>`;
@@ -396,7 +435,7 @@
   }
   const viewSetData = () => { const set = S().settings; return topbar('Your data', true) + `<div class="card"><p class="s2 muted">Everything is kept on this phone only. Last backup: <b>${set.lastBackup ? dayLabel(set.lastBackup) : 'never'}</b>.</p>
       <div class="btns gap"><button class="btn second" data-act="backupNow">${ic('download')}Back up</button><label class="btn second" style="cursor:pointer">${ic('upload')}Restore<input type="file" class="restore" accept=".json,application/json" hidden></label></div>
-      <button class="btn second full-w s2" style="margin-top:8px" data-act="exportCsv">${ic('grid')}Save as a spreadsheet (CSV)</button><button class="btn danger full-w s2" style="margin-top:8px" data-act="eraseAll">${ic('trash')}Erase everything</button></div>`; };
+      <button class="btn second full-w s2" style="margin-top:8px" data-act="openReport">${ic('chart')}Save a report</button><button class="btn danger full-w s2" style="margin-top:8px" data-act="eraseAll">${ic('trash')}Erase everything</button></div>`; };
 
   /* =================== RENDER =================== */
   const VIEWS = { home: viewHome, activity: viewActivity, plan: viewPlan, insights: viewInsights, settings: viewSettings, account: viewAccount, people: viewPeople, person: viewPerson,
@@ -762,6 +801,21 @@
     const go = () => { picker(); askFinger('Turn on fingerprint unlock', (ok) => { setTimeout(() => { noLockUntil = 0; }, 1500); if (ok) { S().settings.lock.finger = true; saved('Fingerprint unlock is on'); } else toast('Fingerprint unlock is still off'); }); };
     if (l) go(); else setupPin(go);
   }
+  /* --- report --- */
+  function openReport() {
+    const s = S(), now = MM.today(), months = MM.monthsPresent().filter((m) => m <= MM.ymOf(now)), years = [...new Set(months.map((m) => m.slice(0, 4)))], act = ui.tab === 'activity', on = act && ui.actMonth !== 'all' ? ui.actMonth : MM.ymOf(now); if (!s.transactions.some((t) => t.date <= now)) return toast('Nothing to save yet');
+    const opt = (v, l, sel) => `<option value="${esc(v)}" ${sel ? 'selected' : ''}>${esc(l)}</option>`;
+    openSheet('Save a report', form('report', '', `<p class="s2 muted">A clean PDF with totals, accounts, categories and every entry. Good for printing or sharing.</p>
+      <div class="field"><label for="rtime">Time</label><select id="rtime" name="time">${months.map((m) => opt(m, MM.monthLabel(m), m === on)).join('')}${years.map((y) => opt(y, `Year ${y}`)).join('')}${opt('', 'Everything')}</select></div>
+      <div class="field"><label for="racc">Account</label><select id="racc" name="acc">${opt('', 'All accounts')}${s.accounts.map((a) => opt(a.id, a.name, act && ui.actAcc === a.id)).join('')}</select></div>
+      <p class="hint">The report shows real amounts, even when they are hidden in the app. Share it only with people you trust.</p>`, 'Save PDF report', `<button type="button" class="btn second full-w gap" data-act="reportCsv">${ic('grid')}Save as a spreadsheet (CSV)</button>`));
+  }
+  function saveReport(f, sheet) {
+    const time = f.elements.time.value, id = f.elements.acc.value, now = MM.today(), pick = S().transactions.filter((t) => t.date.startsWith(time) && t.date <= now && (!id || t.accountId === id || t.toAccountId === id));
+    if (!pick.length) return toast('No entries for this choice'); const tag = time || 'all'; let pdf = '';
+    if (!sheet) { try { pdf = MMReport.build(time, id); } catch (e) { return toast('The report could not be made. Try the spreadsheet.'); } }
+    endSheet(); picker(); if (sheet) MM.exportCSV(pick, tag); else MM.download(`moneymate-report-${tag}.pdf`, pdf, 'application/pdf');
+  }
   const picker = () => { noLockUntil = Date.now() + 120000; }; /* our own file window should not trigger the PIN lock */
   async function restoreFile(input) {
     const file = input.files && input.files[0]; if (!file) return; let obj = null, norm = null;
@@ -805,11 +859,11 @@
     pickMonth: (el) => { if (el.dataset.id > thisMonth()) return; ui.insMonth = el.dataset.id; ui.insMode = 'month'; render(); window.scrollTo(0, 0); }, pickTrend: (el) => { ui.trend = el.dataset.id; render(); },
     theme: (el) => { S().settings.theme = el.dataset.id; applyTheme(); MM.save(); }, toggleHide: () => { S().settings.hide = !S().settings.hide; MM.save(); }, toggleSecure: () => { S().settings.secure = !S().settings.secure; applySecure(); MM.save(); },
     toggleLock: () => { if (S().settings.lock) confirmPin('To turn the lock off', () => { S().settings.lock = null; saved('PIN lock is off'); }); else setupPin(); }, changePin: () => confirmPin('Then choose a new one', () => setupPin()), toggleFinger: fingerSwitch,
-    exportCsv: () => { if (!S().transactions.length) return toast('Nothing to save yet'); picker(); MM.exportCSV(); }, backupNow: () => { picker(); MM.backup(); if (!window.AndroidBridge) toast('Backup saved'); },
+    openReport, reportCsv: (el) => saveReport(el.closest('form'), true), backupNow: () => { picker(); MM.backup(); if (!window.AndroidBridge) toast('Backup saved'); },
     eraseAll: async () => { if (await ask({ title: 'Erase everything?', body: 'All accounts, entries, budgets and goals on this phone will be gone for good. Make a backup first if you may need them.', ok: 'Erase', danger: true })) eraseNow(); },
     onbBack: () => { const f = $('form[data-form=onb2]'); onb.acctName = f.elements.name.value; onb.type = f.elements.type.value; onb.opening = f.elements.opening.value; onb.step = 1; showOnboarding(); },
   };
-  const FORMS = { tx: saveTx, account: saveAccount, fix: saveFix, cat: saveCat, budget: saveBudget, goal: saveGoal, fund: saveFund, rec: saveRec, person: savePerson, move: saveMove, onb1: (f) => { onb.name = f.elements.name.value.trim(); onb.base = f.elements.base.value; onb.step = 2; showOnboarding(); }, onb2: finishOnb };
+  const FORMS = { report: (f) => saveReport(f), tx: saveTx, account: saveAccount, fix: saveFix, cat: saveCat, budget: saveBudget, goal: saveGoal, fund: saveFund, rec: saveRec, person: savePerson, move: saveMove, onb1: (f) => { onb.name = f.elements.name.value.trim(); onb.base = f.elements.base.value; onb.step = 2; showOnboarding(); }, onb2: finishOnb };
 
   document.addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (el && A[el.dataset.act]) { e.preventDefault(); A[el.dataset.act](el); } else if (e.target.closest('label') && $('.restore', e.target.closest('label'))) picker(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.__mmBack(); else if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('svg [data-act]')) { e.preventDefault(); const el = e.target.closest('[data-act]'); A[el.dataset.act](el); } });
@@ -846,7 +900,7 @@
   function applySecure() { bridge('setSecure', !!S().settings.secure); }
   night.addEventListener('change', applyTheme);
   window.__mmDark = (d) => { phoneDark = !!d; applyTheme(); };
-  window.__mmSaved = (name, ok) => { if (!ok) { toast('Not saved. Nothing was written.'); return; } if (/^moneymate-backup/.test(name)) MM.markBackup(); toast(/^moneymate-backup/.test(name) ? 'Backup saved' : 'File saved'); };
+  window.__mmSaved = (name, ok) => { if (!ok) { toast('Not saved. Nothing was written.'); return; } if (/^moneymate-backup/.test(name)) MM.markBackup(); toast(/^moneymate-backup/.test(name) ? 'Backup saved' : /\.pdf$/.test(name) ? 'Report saved. Open it from your Files app.' : 'File saved'); };
   /* Android back button. false = nothing left to close, so the app may leave. */
   window.__mmBack = function () {
     const dlg = $$('#layer > .dialog').pop(); if (dlg) { dlg.click(); return true; }

@@ -212,6 +212,28 @@ body.onb .nav{display:none}
 .dialog .box{background:var(--surface);border-radius:var(--r);padding:24px;width:100%;max-width:360px}
 .dialog h3{font-size:var(--f4);line-height:1.2}
 .dialog p{margin:8px 0 24px;color:var(--muted);font-size:var(--f2)}
+.pick{z-index:45}
+.pick .box{max-height:80vh;max-height:80dvh;overflow:auto;border:1px solid var(--line)}
+.opts.box{padding:0;display:flex;flex-direction:column;overflow:hidden}
+.opts h3{padding:16px;font-size:var(--f3);line-height:1.5;border-bottom:1px solid var(--line)}
+.opts [role=listbox]{overflow-y:auto;min-height:0}
+.opts .row{min-height:56px;outline-offset:-3px}
+.opts .row:first-child{border-top:0}
+.opts .row[aria-selected="true"]{background:var(--surface2)}
+.opts .row[aria-selected="true"] .tile{background:var(--surface)}
+.opts .row>.ic{color:var(--accent);flex:none}
+.cal.box{padding:16px;max-width:328px}
+.calhead{display:flex;align-items:center;margin-bottom:8px}
+.calhead .mon{flex:1;height:48px;font-weight:700;font-size:var(--f3)}
+.week,.days{display:grid;grid-template-columns:repeat(7,1fr);text-align:center}
+.week{font-size:var(--f1);font-weight:600;color:var(--muted);margin-bottom:4px}
+.days>*{height:40px;border-radius:var(--r);font-size:var(--f2);font-weight:600;min-width:0}
+.months{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.months>*{height:56px;border-radius:var(--r);font-size:var(--f2);font-weight:600}
+.cal .now{color:var(--accent)}
+.cal [aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.cal button:disabled{opacity:.35}
+.cal .btns{margin-top:16px}
 .toast{position:fixed;left:16px;right:16px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:30;max-width:528px;min-height:48px;margin:0 auto;background:var(--toast);color:var(--toast-text);border-radius:var(--r);padding:8px 16px;display:flex;align-items:center;gap:16px;font-weight:600;font-size:var(--f2);line-height:1.715;animation:up .2s ease-out}
 .toast button{margin:-8px -8px -8px auto;padding:12px 8px;color:var(--toast-act);font-weight:700;white-space:nowrap}
 .full{position:fixed;inset:0;z-index:40;background:var(--bg);overflow:auto;padding:24px 16px calc(24px + env(safe-area-inset-bottom))}

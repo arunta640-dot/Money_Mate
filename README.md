@@ -12,6 +12,7 @@ A private, offline money manager for Android, built for people who earn in one c
 - **Goals** with the monthly amount needed to get there
 - **Insights** by month or year: where money went, change from the month before, in and out, balance over time, and every transfer with the best rate marked
 - **Your own categories**, one-tap filling for things you type often, and undo after every delete
+- **Reports:** a PDF for a month, a year or everything, made on the phone, or a spreadsheet (CSV)
 - **Privacy:** PIN lock (with a wait after 5 wrong tries), fingerprint or phone lock code, hide amounts, block screenshots
 - **Your data:** backup, restore (also on first start) and spreadsheet export
 - Light, dark or automatic. No internet permission.
@@ -26,6 +27,7 @@ app/src/main/assets/
   css/styles.css      colours, sizes and parts
   js/core.js          data, money and currency maths, repeating items, export (no screens)
   js/charts.js        small charts
+  js/report.js        the PDF report (report-font.js is its font)
   js/app.js           screens, forms, PIN, first start
 app/src/main/java/com/moneymate/app/MainActivity.kt
                       Android side: save and open files, back button, screen edges, light or dark, screen protection
