@@ -10,8 +10,8 @@ android {
         applicationId 'com.moneymate.app'
         minSdk 23
         targetSdk 35
-        versionCode 15
-        versionName '3.6.0'
+        versionCode 16
+        versionName '3.7.0'
     }
 
     // One permanent key for every build, so a new APK installs over the old one and keeps the records.
